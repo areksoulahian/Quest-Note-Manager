@@ -1,55 +1,59 @@
-# Importing necessary libraries and modules
-import ttkbootstrap as ttk  # Import ttkbootstrap for enhanced UI styling
-from ttkbootstrap.constants import *  # Import constants for ttkbootstrap styles
-from tkinter import messagebox, Scrollbar, Frame  # Import tkinter components for message boxes and layout
-from ttkbootstrap import Style, PhotoImage  # Import Style and PhotoImage for UI customization
-import json  # Import JSON module for saving and loading quests
-import datetime  # Import datetime module for handling dates
-from pathlib import Path
+import datetime
+import json
 import sys
+from pathlib import Path
+from tkinter import PhotoImage
+
+import ttkbootstrap as ttk
+from ttkbootstrap.constants import *
 
 from version import __version__
 
 
 APP_NAME = "Quest Manager"
+DATE_FORMAT = "%m-%d-%Y"
+FILTERS = ("All", "Active", "Completed", "Due Today", "Overdue")
 
 
 def resource_path(relative_path):
     base_path = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent))
     return base_path / relative_path
 
-# Function to validate date format
+
+def default_data_path():
+    return Path.home() / ".quest-manager" / "quests.json"
+
+
+def parse_due_date(date_str):
+    return datetime.datetime.strptime(date_str, DATE_FORMAT).date()
+
+
 def is_valid_date(date_str):
     try:
-        # Try to parse the date string into a datetime object
-        datetime.datetime.strptime(date_str, "%m-%d-%Y")
+        parse_due_date(date_str)
         return True
-    except ValueError:
-        # Return False if parsing fails
+    except (TypeError, ValueError):
         return False
 
-# Function to validate priority (must be greater than or equal to 1)
-def is_valid_priority(priority):
-    return priority is not None and priority >= 1
 
-# Model class representing a single quest
+def is_valid_priority(priority):
+    return priority is not None and 1 <= priority <= 5
+
+
 class QuestModel:
     def __init__(self, title, description, due_date=None, priority=1, complete=False, category="General"):
-        # Initialize quest attributes
         self.title = title
         self.description = description
         self.due_date = due_date
         self.priority = priority
         self.complete = complete
-        self.category = category
+        self.category = category or "General"
 
     def __str__(self):
-        # Return a string representation of the quest
         status = "Yes" if self.complete else "No"
         return f"[{status}] (Priority: {self.priority}) [{self.category}] {self.title}: {self.description}, Due: {self.due_date}"
 
     def to_dict(self):
-        # Convert quest attributes to a dictionary for JSON serialization
         return {
             "title": self.title,
             "description": self.description,
@@ -61,85 +65,113 @@ class QuestModel:
 
     @staticmethod
     def from_dict(data):
-        # Create a QuestModel instance from a dictionary
         return QuestModel(
             title=data["title"],
             description=data["description"],
             due_date=data.get("due_date"),
-            priority=data["priority"],
-            complete=data["complete"],
-            category=data["category"],
+            priority=int(data.get("priority", 1)),
+            complete=bool(data.get("complete", False)),
+            category=data.get("category", "General"),
         )
 
-# Controller class to manage quests
+
 class QuestController:
-    def __init__(self):
-        # Initialize an empty list to hold quests
+    def __init__(self, storage_path=None):
         self.quests = []
+        self.storage_path = Path(storage_path) if storage_path else default_data_path()
 
     def add_quest(self, quest):
-        # Add a quest to the list if its priority is not duplicated
-        if self.is_duplicate_priority(quest.priority):
-            return False
         self.quests.append(quest)
-        self.sort_quests()  # Sort quests after adding
+        self.sort_quests()
         return True
 
     def edit_quest(self, index, title, description, priority, category, due_date):
-        # Edit an existing quest by index
         if 0 <= index < len(self.quests):
-            if self.is_duplicate_priority(priority, exclude_index=index):
-                return False
-            # Update quest attributes
             self.quests[index].title = title
             self.quests[index].description = description
             self.quests[index].priority = priority
-            self.quests[index].category = category
+            self.quests[index].category = category or "General"
             self.quests[index].due_date = due_date
-            self.sort_quests()  # Sort quests after editing
+            self.sort_quests()
             return True
         return False
 
     def delete_quest(self, index):
-        # Delete a quest by index
         if 0 <= index < len(self.quests):
             return self.quests.pop(index)
         return None
 
     def mark_complete(self, index):
-        # Toggle the completion status of a quest
         if 0 <= index < len(self.quests):
             self.quests[index].complete = not self.quests[index].complete
+            return True
+        return False
 
     def sort_quests(self):
-        # Sort quests by category and priority
-        self.quests.sort(key=lambda quest: (quest.category, quest.priority))
+        self.quests.sort(key=lambda quest: (
+            quest.complete,
+            quest.priority,
+            parse_due_date(quest.due_date) if is_valid_date(quest.due_date) else datetime.date.max,
+            quest.category.lower(),
+            quest.title.lower(),
+        ))
 
     def get_quests(self):
-        # Return the list of quests
         return self.quests
 
-    def save_quests(self, filename="quests.json"):
-        # Save the quests to a JSON file
-        with open(filename, "w") as file:
-            quests_data = [quest.to_dict() for quest in self.quests]
-            json.dump(quests_data, file)
+    def get_filtered_quests(self, filter_name="All", search_text=""):
+        search_text = search_text.strip().lower()
+        today = datetime.date.today()
+        results = []
 
-    def load_quests(self, filename="quests.json"):
-        # Load quests from a JSON file
+        for index, quest in enumerate(self.quests):
+            due_date = parse_due_date(quest.due_date) if is_valid_date(quest.due_date) else None
+            matches_filter = (
+                filter_name == "All"
+                or (filter_name == "Active" and not quest.complete)
+                or (filter_name == "Completed" and quest.complete)
+                or (filter_name == "Due Today" and due_date == today)
+                or (filter_name == "Overdue" and due_date is not None and due_date < today and not quest.complete)
+            )
+            haystack = " ".join([quest.title, quest.description, quest.category]).lower()
+            matches_search = not search_text or search_text in haystack
+
+            if matches_filter and matches_search:
+                results.append((index, quest))
+
+        return results
+
+    def save_quests(self, filename=None):
+        path = Path(filename) if filename else self.storage_path
+        path.parent.mkdir(parents=True, exist_ok=True)
+        quests_data = [quest.to_dict() for quest in self.quests]
+        with path.open("w", encoding="utf-8") as file:
+            json.dump(quests_data, file, indent=2)
+        return path
+
+    def load_quests(self, filename=None):
+        path = Path(filename) if filename else self.storage_path
         try:
-            with open(filename, "r") as file:
+            with path.open("r", encoding="utf-8") as file:
                 quests_data = json.load(file)
-                self.quests = [QuestModel.from_dict(data) for data in quests_data]
         except FileNotFoundError:
-            # Handle case where file does not exist
-            pass
+            self.quests = []
+            return True, "No saved quests yet."
+        except (json.JSONDecodeError, OSError) as error:
+            return False, f"Could not load quests: {error}"
+
+        if not isinstance(quests_data, list):
+            return False, "Could not load quests: save file must contain a list."
+
+        try:
+            self.quests = [QuestModel.from_dict(data) for data in quests_data]
+        except (KeyError, TypeError, ValueError) as error:
+            return False, f"Could not load quests: {error}"
+
+        self.sort_quests()
+        return True, f"Loaded {len(self.quests)} quest(s)."
 
     def is_duplicate_priority(self, priority, exclude_index=None):
-        # Check if a priority already exists, optionally excluding a specific index
-        for idx, quest in enumerate(self.quests):
-            if idx != exclude_index and quest.priority == priority:
-                return True
         return False
 
     def is_valid_date(self, date_str):
@@ -148,362 +180,248 @@ class QuestController:
     def is_valid_priority(self, priority):
         return is_valid_priority(priority)
 
-# View class to handle the graphical user interface
+
 class QuestView:
     def __init__(self, root, controller):
-        self.controller = controller  # Reference to the controller
-        self.root = root  # Reference to the root window
-        self.root.title(f"{APP_NAME} v{__version__}")  # Set window title
+        self.controller = controller
+        self.root = root
+        self.visible_indices = {}
+        self.selected_quest_index = None
+        self.root.title(f"{APP_NAME} v{__version__}")
 
-        # Set the window icon
-        icon = PhotoImage(file=str(resource_path("shaqqqIcon.png")))  # Use a custom image file for the icon
-        self.root.iconphoto(True, icon)
+        icon_path = resource_path("shaqqqIcon.png")
+        if icon_path.exists():
+            self.icon = PhotoImage(file=str(icon_path))
+            self.root.iconphoto(True, self.icon)
 
-        # Create main layout frames
-        self.main_frame = Frame(root)
-        self.main_frame.pack(fill='both', expand=True)
-
-        self.left_frame = Frame(self.main_frame)
-        self.left_frame.grid(row=0, column=0, sticky='nsew', padx=2, pady=2)
-
-        self.right_frame = Frame(self.main_frame)
-        self.right_frame.grid(row=0, column=1, sticky='nsew', padx=2, pady=2)
-
-        # Configure grid weights for resizing
+        self.main_frame = ttk.Frame(root, padding=8)
+        self.main_frame.pack(fill=BOTH, expand=True)
         self.main_frame.grid_columnconfigure(0, weight=3)
         self.main_frame.grid_columnconfigure(1, weight=1)
+        self.main_frame.grid_rowconfigure(1, weight=1)
 
-        # Create Treeview for displaying quests
-        self.tree = ttk.Treeview(self.left_frame, columns=("Title", "Priority", "Category", "Complete", "Description", "Due Date"), show="headings")
-        # Set column headers and their properties
-        self.tree.heading("Title", text="Title", anchor="w")
-        self.tree.heading("Priority", text="Priority", anchor="w")
-        self.tree.heading("Category", text="Category", anchor="w")
-        self.tree.heading("Complete", text="Done?", anchor="w")
-        self.tree.heading("Description", text="Description", anchor="w")
-        self.tree.heading("Due Date", text="Due Date", anchor="w")
-        self.tree.column("Title", width=150, anchor="w")
-        self.tree.column("Priority", width=60, anchor="w")
-        self.tree.column("Category", width=100, anchor="w")
-        self.tree.column("Complete", width=40, anchor="w")
-        self.tree.column("Description", width=300, anchor="w")
-        self.tree.column("Due Date", width=80, anchor="w")
-        self.tree.pack(pady=5, fill='x', expand=True)
+        self.create_filters()
+        self.create_quest_table()
+        self.create_buttons()
+        self.create_form()
 
-        # Frame for buttons below the Treeview
-        button_frame = Frame(self.left_frame)
-        button_frame.pack(pady=5, fill='x')
-
-        # Create buttons for actions and their commands
-        self.add_button = ttk.Button(button_frame, text="Add", command=self.show_add_quest_fields, bootstyle=PRIMARY, width=12)
-        self.add_button.pack(side=LEFT, padx=5, pady=5)
-
-        self.edit_button = ttk.Button(button_frame, text="Edit", command=self.show_edit_quest_fields, bootstyle=WARNING, width=12)
-        self.edit_button.pack(side=LEFT, padx=5, pady=5)
-
-        self.complete_button = ttk.Button(button_frame, text="Complete", command=self.mark_complete, bootstyle=SUCCESS, width=12)
-        self.complete_button.pack(side=LEFT, padx=5, pady=5)
-
-        self.delete_button = ttk.Button(button_frame, text="Delete", command=self.delete_quest, bootstyle=DANGER, width=12)
-        self.delete_button.pack(side=LEFT, padx=5, pady=5)
-
-        self.save_button = ttk.Button(button_frame, text="Save", command=self.save_quests, bootstyle=SUCCESS, width=12)
-        self.save_button.pack(side=LEFT, padx=5, pady=5)
-
-        self.load_button = ttk.Button(button_frame, text="Load", command=self.load_quests, bootstyle=INFO, width=12)
-        self.load_button.pack(side=LEFT, padx=5, pady=5)
-
-        # Refresh the quests displayed in the Treeview
+        ok, message = self.controller.load_quests()
         self.refresh_quests()
+        self.show_message(message, "success" if ok else "warning")
 
-        # Initialize form for adding/editing quests
-        self.quest_form_frame = Frame(self.right_frame)
-        self.quest_form_frame.pack(pady=5, fill='x')
+    def create_filters(self):
+        filter_frame = ttk.Frame(self.main_frame)
+        filter_frame.grid(row=0, column=0, columnspan=2, sticky=EW, pady=(0, 8))
+        filter_frame.grid_columnconfigure(1, weight=1)
 
-        # Placeholder variables for form fields
-        self.title_entry = None
-        self.description_entry = None
-        self.category_entry = None
-        self.priority_entry = None
-        self.due_date_entry = None
-        self.cancel_button = None
-        self.submit_button = None
-        self.title_label = None
-        self.description_label = None
-        self.category_label = None
-        self.priority_label = None
-        self.due_date_label = None
+        ttk.Label(filter_frame, text="Search").grid(row=0, column=0, sticky=W, padx=(0, 6))
+        self.search_var = ttk.StringVar()
+        self.search_entry = ttk.Entry(filter_frame, textvariable=self.search_var)
+        self.search_entry.grid(row=0, column=1, sticky=EW, padx=(0, 8))
+        self.search_entry.bind("<KeyRelease>", lambda event: self.refresh_quests())
 
-        self.selected_quest_index = None  # Index of the selected quest for editing
+        self.filter_var = ttk.StringVar(value="All")
+        self.filter_menu = ttk.Combobox(filter_frame, textvariable=self.filter_var, values=FILTERS, state="readonly", width=14)
+        self.filter_menu.grid(row=0, column=2, sticky=E)
+        self.filter_menu.bind("<<ComboboxSelected>>", lambda event: self.refresh_quests())
 
-        # Label for displaying messages
-        self.message_label = ttk.Label(self.right_frame, text="", bootstyle=INFO)
-        self.message_label.pack(pady=5)
+    def create_quest_table(self):
+        self.left_frame = ttk.Frame(self.main_frame)
+        self.left_frame.grid(row=1, column=0, sticky=NSEW, padx=(0, 8))
+        self.left_frame.grid_rowconfigure(0, weight=1)
+        self.left_frame.grid_columnconfigure(0, weight=1)
 
-    # Method to refresh the Treeview with updated quests
+        columns = ("Title", "Priority", "Category", "Complete", "Description", "Due Date")
+        self.tree = ttk.Treeview(self.left_frame, columns=columns, show="headings")
+        for column in columns:
+            self.tree.heading(column, text=column if column != "Complete" else "Done?", anchor=W)
+
+        self.tree.column("Title", width=150, anchor=W)
+        self.tree.column("Priority", width=60, anchor=W)
+        self.tree.column("Category", width=100, anchor=W)
+        self.tree.column("Complete", width=50, anchor=W)
+        self.tree.column("Description", width=300, anchor=W)
+        self.tree.column("Due Date", width=90, anchor=W)
+        self.tree.grid(row=0, column=0, sticky=NSEW)
+
+        scrollbar = ttk.Scrollbar(self.left_frame, orient=VERTICAL, command=self.tree.yview)
+        scrollbar.grid(row=0, column=1, sticky=NS)
+        self.tree.configure(yscrollcommand=scrollbar.set)
+
+    def create_buttons(self):
+        button_frame = ttk.Frame(self.left_frame)
+        button_frame.grid(row=1, column=0, columnspan=2, sticky=EW, pady=(8, 0))
+
+        ttk.Button(button_frame, text="Edit", command=self.show_edit_quest_fields, bootstyle=WARNING, width=12).pack(side=LEFT, padx=(0, 5))
+        ttk.Button(button_frame, text="Complete", command=self.mark_complete, bootstyle=SUCCESS, width=12).pack(side=LEFT, padx=5)
+        ttk.Button(button_frame, text="Delete", command=self.delete_quest, bootstyle=DANGER, width=12).pack(side=LEFT, padx=5)
+        ttk.Button(button_frame, text="Reload", command=self.load_quests, bootstyle=INFO, width=12).pack(side=LEFT, padx=5)
+
+    def create_form(self):
+        self.right_frame = ttk.Frame(self.main_frame)
+        self.right_frame.grid(row=1, column=1, sticky=NSEW)
+
+        self.form_title = ttk.Label(self.right_frame, text="New Quest", font=("", 14, "bold"))
+        self.form_title.pack(anchor=W, pady=(0, 8))
+
+        self.title_entry = self.add_form_field("Title")
+        self.description_entry = self.add_form_field("Description")
+        self.category_entry = self.add_form_field("Category")
+        self.category_entry.insert(0, "General")
+        self.priority_entry = self.add_form_field("Priority (1-5)")
+        self.due_date_entry = self.add_form_field("Due Date (MM-DD-YYYY)")
+
+        form_buttons = ttk.Frame(self.right_frame)
+        form_buttons.pack(fill=X, pady=(8, 0))
+        self.submit_button = ttk.Button(form_buttons, text="Add Quest", command=self.submit_form, bootstyle=PRIMARY)
+        self.submit_button.pack(side=LEFT, padx=(0, 5))
+        ttk.Button(form_buttons, text="Clear", command=self.clear_form, bootstyle=SECONDARY).pack(side=LEFT)
+
+        self.message_label = ttk.Label(self.right_frame, text="", bootstyle=INFO, wraplength=260)
+        self.message_label.pack(anchor=W, pady=(12, 0))
+
+    def add_form_field(self, label):
+        ttk.Label(self.right_frame, text=label).pack(anchor=W, pady=(4, 2))
+        entry = ttk.Entry(self.right_frame, width=32)
+        entry.pack(fill=X)
+        return entry
+
     def refresh_quests(self):
+        selected_index = self.get_selected_index()
+        self.visible_indices = {}
         for row in self.tree.get_children():
             self.tree.delete(row)
-        for idx, quest in enumerate(self.controller.get_quests()):
+
+        for row_id, (index, quest) in enumerate(self.controller.get_filtered_quests(self.filter_var.get(), self.search_var.get())):
+            iid = str(row_id)
+            self.visible_indices[iid] = index
             status = "Yes" if quest.complete else "No"
-            self.tree.insert("", "end", iid=idx, values=(
+            self.tree.insert("", END, iid=iid, values=(
                 quest.title, quest.priority, quest.category, status, quest.description, quest.due_date
             ))
+            if selected_index == index:
+                self.tree.selection_set(iid)
 
-    # More methods are defined below to handle actions like adding, editing, completing, deleting, and saving quests.
-    # Method to display the form fields for adding a new quest
-    def show_add_quest_fields(self):
-        if self.title_entry is not None:  # Prevent multiple forms from being shown
-            return
+    def submit_form(self):
+        title = self.title_entry.get().strip()
+        description = self.description_entry.get().strip()
+        category = self.category_entry.get().strip() or "General"
+        priority_text = self.priority_entry.get().strip()
+        due_date = self.due_date_entry.get().strip()
 
-        # Create and display form fields for title, description, category, priority, and due date
-        self.title_label = ttk.Label(self.quest_form_frame, text="Title:")
-        self.title_label.pack(pady=3, padx=5)
-        self.title_entry = ttk.Entry(self.quest_form_frame, width=30)
-        self.title_entry.pack(pady=3, padx=5)
-
-        self.description_label = ttk.Label(self.quest_form_frame, text="Description:")
-        self.description_label.pack(pady=3, padx=5)
-        self.description_entry = ttk.Entry(self.quest_form_frame, width=30)
-        self.description_entry.pack(pady=3, padx=5)
-
-        self.category_label = ttk.Label(self.quest_form_frame, text="Category:")
-        self.category_label.pack(pady=3, padx=5)
-        self.category_entry = ttk.Entry(self.quest_form_frame, width=30)
-        self.category_entry.insert(0, "General")  # Default category
-        self.category_entry.pack(pady=3, padx=5)
-
-        self.priority_label = ttk.Label(self.quest_form_frame, text="Priority:")
-        self.priority_label.pack(pady=3, padx=5)
-        self.priority_entry = ttk.Entry(self.quest_form_frame, width=30)
-        self.priority_entry.pack(pady=3, padx=5)
-
-        self.due_date_label = ttk.Label(self.quest_form_frame, text="Due Date (MM-DD-YYYY):")
-        self.due_date_label.pack(pady=3, padx=5)
-        self.due_date_entry = ttk.Entry(self.quest_form_frame, width=30)
-        self.due_date_entry.pack(pady=3, padx=5)
-
-        # Buttons for submitting or canceling the quest addition
-        self.submit_button = ttk.Button(self.quest_form_frame, text="Add Quest", command=self.submit_add_quest, bootstyle=PRIMARY, width=12)
-        self.submit_button.pack(side=LEFT, padx=3, pady=3)
-
-        self.cancel_button = ttk.Button(self.quest_form_frame, text="Cancel", command=self.cancel_add_quest, bootstyle=SECONDARY, width=12)
-        self.cancel_button.pack(side=LEFT, padx=3, pady=3)
-
-    # Method to handle the submission of a new quest
-    def submit_add_quest(self):
-        # Collect input values from the form
-        title = self.title_entry.get()
-        description = self.description_entry.get()
-        category = self.category_entry.get()
-        priority = self.priority_entry.get()
-        due_date = self.due_date_entry.get()
-
-        # Validate that all fields are filled
-        if not title or not description or not priority or not due_date:
-            self.show_message("All fields are required.", "warning")
+        if not title or not description or not priority_text or not due_date:
+            self.show_message("Title, description, priority, and due date are required.", "warning")
             return
 
         try:
-            # Convert priority to an integer
-            priority = int(priority)
+            priority = int(priority_text)
         except ValueError:
-            self.show_message("Priority must be a valid integer.", "warning")
+            self.show_message("Priority must be a number from 1 to 5.", "warning")
             return
 
-        # Validate priority and date formats
         if not is_valid_priority(priority):
-            self.show_message("Priority must be an integer greater than or equal to 1.", "warning")
+            self.show_message("Priority must be a number from 1 to 5.", "warning")
             return
 
         if not is_valid_date(due_date):
-            self.show_message("Please enter a valid date in the format MM-DD-YYYY.", "warning")
+            self.show_message("Please enter a valid date in MM-DD-YYYY format.", "warning")
             return
 
-        # Attempt to add the new quest to the controller
-        if not self.controller.add_quest(QuestModel(title, description, due_date, priority, category=category)):
-            self.show_message(f"Priority {priority} already exists. Please choose another priority.", "warning")
-            return
+        if self.selected_quest_index is None:
+            self.controller.add_quest(QuestModel(title, description, due_date, priority, category=category))
+            message = f"Quest '{title}' added."
+        else:
+            self.controller.edit_quest(self.selected_quest_index, title, description, priority, category, due_date)
+            message = f"Quest '{title}' updated."
 
-        # Refresh the view and reset the form
+        self.autosave()
+        self.clear_form()
         self.refresh_quests()
-        self.cancel_add_quest()
-        self.show_message(f"Quest '{title}' added.", "success")
+        self.show_message(message, "success")
 
-    # Method to show feedback messages
-    def show_message(self, message, style):
-        self.message_label.config(text=message, bootstyle=style)
-        # Automatically clear the message after 3 seconds
-        self.root.after(3000, lambda: self.message_label.config(text=""))
-
-    # Method to cancel the addition of a quest and clear the form fields
-    def cancel_add_quest(self):
-        if self.title_entry:
-            # Destroy all form fields and labels
-            self.title_label.destroy()
-            self.title_entry.destroy()
-            self.description_label.destroy()
-            self.description_entry.destroy()
-            self.category_label.destroy()
-            self.category_entry.destroy()
-            self.priority_label.destroy()
-            self.priority_entry.destroy()
-            self.due_date_label.destroy()
-            self.due_date_entry.destroy()
-            self.submit_button.destroy()
-            self.cancel_button.destroy()
-
-        # Reset form field references to None
-        self.title_label = self.title_entry = self.description_label = self.description_entry = \
-            self.category_label = self.category_entry = self.priority_label = self.priority_entry = \
-            self.due_date_label = self.due_date_entry = self.submit_button = self.cancel_button = None
-
-    # Method to display the form fields for editing a quest
     def show_edit_quest_fields(self):
-        # Check if a quest is selected in the Treeview
-        selected_item = self.tree.selection()
-        if not selected_item:
+        index = self.get_selected_index()
+        if index is None:
             self.show_message("Please select a quest to edit.", "warning")
             return
 
-        # Get the index of the selected quest
-        self.selected_quest_index = int(selected_item[0])
-        quest = self.controller.get_quests()[self.selected_quest_index]
-
-        # Clear any existing form fields
-        self.cancel_add_quest()
-
-        # Populate the form with the selected quest's data
-        self.title_label = ttk.Label(self.quest_form_frame, text="Title:")
-        self.title_label.pack(pady=3, padx=5)
-        self.title_entry = ttk.Entry(self.quest_form_frame, width=30)
-        self.title_entry.insert(0, quest.title)
-        self.title_entry.pack(pady=3, padx=5)
-
-        self.description_label = ttk.Label(self.quest_form_frame, text="Description:")
-        self.description_label.pack(pady=3, padx=5)
-        self.description_entry = ttk.Entry(self.quest_form_frame, width=30)
-        self.description_entry.insert(0, quest.description)
-        self.description_entry.pack(pady=3, padx=5)
-
-        self.category_label = ttk.Label(self.quest_form_frame, text="Category:")
-        self.category_label.pack(pady=3, padx=5)
-        self.category_entry = ttk.Entry(self.quest_form_frame, width=30)
-        self.category_entry.insert(0, quest.category)
-        self.category_entry.pack(pady=3, padx=5)
-
-        self.priority_label = ttk.Label(self.quest_form_frame, text="Priority:")
-        self.priority_label.pack(pady=3, padx=5)
-        self.priority_entry = ttk.Entry(self.quest_form_frame, width=30)
-        self.priority_entry.insert(0, str(quest.priority))
-        self.priority_entry.pack(pady=3, padx=5)
-
-        self.due_date_label = ttk.Label(self.quest_form_frame, text="Due Date (MM-DD-YYYY):")
-        self.due_date_label.pack(pady=3, padx=5)
-        self.due_date_entry = ttk.Entry(self.quest_form_frame, width=30)
-        self.due_date_entry.insert(0, quest.due_date)
-        self.due_date_entry.pack(pady=3, padx=5)
-
-        # Buttons for saving changes or canceling the edit
-        self.submit_button = ttk.Button(self.quest_form_frame, text="Save Changes", command=self.submit_edit_quest, bootstyle=PRIMARY, width=12)
-        self.submit_button.pack(side=LEFT, padx=3, pady=3)
-
-        self.cancel_button = ttk.Button(self.quest_form_frame, text="Cancel", command=self.cancel_edit_quest, bootstyle=SECONDARY, width=12)
-        self.cancel_button.pack(side=LEFT, padx=3, pady=3)
-
-    # Method to handle the submission of edited quest data
-    def submit_edit_quest(self):
-        # Collect updated values from the form
-        title = self.title_entry.get()
-        description = self.description_entry.get()
-        category = self.category_entry.get()
-        priority = self.priority_entry.get()
-        due_date = self.due_date_entry.get()
-
-        # Validate input fields
-        if not title or not description or not priority or not due_date:
-            self.show_message("All fields are required.", "warning")
-            return
-
-        try:
-            priority = int(priority)  # Convert priority to an integer
-        except ValueError:
-            self.show_message("Priority must be a valid integer.", "warning")
-            return
-
-        if not is_valid_priority(priority):
-            self.show_message("Priority must be an integer greater than or equal to 1.", "warning")
-            return
-
-        if not is_valid_date(due_date):
-            self.show_message("Please enter a valid date in the format MM-DD-YYYY.", "warning")
-            return
-
-        # Attempt to save changes to the quest
-        if not self.controller.edit_quest(self.selected_quest_index, title, description, priority, category, due_date):
-            self.show_message(f"Priority {priority} already exists. Please choose another priority.", "warning")
-            return
-
-        # Refresh the view and clear the form
-        self.refresh_quests()
-        self.cancel_edit_quest()
-        self.show_message("Quest updated.", "success")
-
-    # Method to cancel quest editing and reset the form
-    def cancel_edit_quest(self):
-        self.cancel_add_quest()
-        self.selected_quest_index = None
-
-    # Method to toggle a quest's completion status
-    def mark_complete(self):
-        selected_item = self.tree.selection()
-        if not selected_item:
-            self.show_message("Please select a quest to mark as complete.", "warning")
-            return
-        index = int(selected_item[0])
         quest = self.controller.get_quests()[index]
-        if quest.complete:
-            message = "Quest marked as incomplete."
-        else:
-            message = "Quest marked as complete."
-        self.controller.mark_complete(index)
-        self.refresh_quests()
-        self.cancel_add_quest()
-        self.show_message(message, "success")
+        self.selected_quest_index = index
+        self.form_title.config(text="Editing Quest")
+        self.submit_button.config(text="Save Changes")
 
-    # Method to delete a selected quest
-    def delete_quest(self):
+        self.clear_entries()
+        self.title_entry.insert(0, quest.title)
+        self.description_entry.insert(0, quest.description)
+        self.category_entry.insert(0, quest.category)
+        self.priority_entry.insert(0, str(quest.priority))
+        self.due_date_entry.insert(0, quest.due_date)
+
+    def clear_form(self):
+        self.selected_quest_index = None
+        self.form_title.config(text="New Quest")
+        self.submit_button.config(text="Add Quest")
+        self.clear_entries()
+        self.category_entry.insert(0, "General")
+
+    def clear_entries(self):
+        for entry in (self.title_entry, self.description_entry, self.category_entry, self.priority_entry, self.due_date_entry):
+            entry.delete(0, END)
+
+    def get_selected_index(self):
         selected_item = self.tree.selection()
         if not selected_item:
+            return None
+        return self.visible_indices.get(selected_item[0])
+
+    def mark_complete(self):
+        index = self.get_selected_index()
+        if index is None:
+            self.show_message("Please select a quest to mark complete.", "warning")
+            return
+
+        self.controller.mark_complete(index)
+        self.autosave()
+        self.refresh_quests()
+        self.clear_form()
+        self.show_message("Quest status updated.", "success")
+
+    def delete_quest(self):
+        index = self.get_selected_index()
+        if index is None:
             self.show_message("Please select a quest to delete.", "warning")
             return
-        index = int(selected_item[0])
-        self.controller.delete_quest(index)
+
+        removed_quest = self.controller.delete_quest(index)
+        self.autosave()
         self.refresh_quests()
-        self.cancel_add_quest()
-        self.show_message("Quest deleted.", "success")
+        self.clear_form()
+        self.show_message(f"Quest '{removed_quest.title}' deleted.", "success")
 
-    # Method to save all quests to a JSON file
-    def save_quests(self):
-        self.controller.save_quests()
-        self.show_message("Quests saved.", "success")
-        self.cancel_add_quest()
+    def autosave(self):
+        try:
+            self.controller.save_quests()
+        except OSError as error:
+            self.show_message(f"Autosave failed: {error}", "danger")
 
-    # Method to load quests from a JSON file
     def load_quests(self):
-        self.controller.load_quests()
+        ok, message = self.controller.load_quests()
         self.refresh_quests()
-        self.show_message("Quests loaded.", "success")
-        self.cancel_add_quest()
+        self.clear_form()
+        self.show_message(message, "success" if ok else "warning")
+
+    def show_message(self, message, style):
+        self.message_label.config(text=message, bootstyle=style)
+        self.root.after(3000, lambda: self.message_label.config(text=""))
+
 
 def main():
-    # Create the root window with a dark theme
     root = ttk.Window(themename="darkly")
-    controller = QuestController()  # Create the controller
-    view = QuestView(root, controller)  # Create the view and link it to the controller
-    root.mainloop()  # Start the main event loop
+    root.geometry("1100x560")
+    controller = QuestController()
+    QuestView(root, controller)
+    root.mainloop()
 
 
-# Main entry point for the application
 if __name__ == "__main__":
     main()

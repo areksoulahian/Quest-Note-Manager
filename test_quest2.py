@@ -83,12 +83,12 @@ class TestQuestController(unittest.TestCase):
         self.assertEqual(actual_length, expected_length)
 
     def test_duplicate_priority(self):
-        print("\nTest Case: Prevent duplicate priority in QuestController")
+        print("\nTest Case: Allow duplicate priority in QuestController")
         # Arrange
         quest1 = QuestModel("Quest 1", "Description 1", "01-01-2025", 1)
         quest2 = QuestModel("Quest 2", "Description 2", "01-02-2025", 1)
         self.controller.add_quest(quest1)
-        expected_length = 1
+        expected_length = 2
 
         # Act
         result = self.controller.add_quest(quest2)
@@ -98,11 +98,11 @@ class TestQuestController(unittest.TestCase):
         print(f"a) Test case: Add two quests with priority {quest1.priority}")
         print(f"b) Expected Value: Number of quests = {expected_length}")
         print(f"c) Test Results: Number of quests = {actual_length}")
-        if not result and actual_length == expected_length:
+        if result and actual_length == expected_length:
             print("d) Conclusion: Passed")
         else:
             print("d) Conclusion: Not Passed")
-        self.assertFalse(result)
+        self.assertTrue(result)
         self.assertEqual(actual_length, expected_length)
 
     def test_delete_quest(self):

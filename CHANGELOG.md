@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.5.0
+
+- Added autosave to `~/.quest-manager/quests.json`.
+- Added search plus All, Active, Completed, Due Today, and Overdue filters.
+- Allowed multiple quests to share the same priority.
+- Updated sorting to use completion status, priority, due date, category, and
+  title.
+- Added safer load handling for missing, malformed, or invalid save files.
+- Changed the right panel into a persistent add/edit form.
+
 ## 1.4.1
 
 - Established `quest_manager.py` as the canonical app module based on the

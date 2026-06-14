@@ -3,12 +3,17 @@
 Quest Manager is a small ttkbootstrap desktop todo app for tracking quests by
 title, description, category, priority, due date, and completion status.
 
+Version 1.5.0 adds autosave, search, status filters, duplicate priorities, and
+safer save-file handling.
+
 ## Current Version
 
-The current release is `1.4.1`.
+The current release is `1.5.0`.
 
 Versioning now lives in one place: `version.py`. The canonical app entry point
 is `quest_manager.py`; `Quest.py` remains as a compatibility launcher.
+
+Quest data autosaves to `~/.quest-manager/quests.json`.
 
 ## Run
 
