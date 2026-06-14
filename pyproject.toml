@@ -1,0 +1,17 @@
+[project]
+name = "quest-manager"
+dynamic = ["version"]
+description = "A small ttkbootstrap desktop quest and todo manager."
+requires-python = ">=3.10"
+dependencies = [
+    "ttkbootstrap>=1.10",
+]
+
+[project.scripts]
+quest-manager = "quest_manager:main"
+
+[tool.setuptools]
+py-modules = ["quest_manager", "version", "Quest"]
+
+[tool.setuptools.dynamic]
+version = {attr = "version.__version__"}
