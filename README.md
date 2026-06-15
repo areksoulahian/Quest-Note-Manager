@@ -1,19 +1,19 @@
-# Quest Manager
+# Quest Notes
 
-Quest Manager is a small ttkbootstrap desktop todo app for tracking quests by
-title, description, category, priority, due date, and completion status.
-
-Version 1.5.0 adds autosave, search, status filters, duplicate priorities, and
-safer save-file handling.
+Quest Notes is a small ttkbootstrap desktop notes app inspired by Google Keep
+and Notally. It supports quick notes, pinned notes, archived notes, search,
+card view, list view, autosave, and exports.
 
 ## Current Version
 
-The current release is `1.5.1`.
+The current release is `2.0.0`.
 
-Versioning now lives in one place: `version.py`. The canonical app entry point
-is `quest_manager.py`; `Quest.py` remains as a compatibility launcher.
+The app entry point is `quest_manager.py`; `Quest.py` remains as a compatibility
+launcher for older habits and scripts.
 
-Quest data autosaves to `~/.quest-manager/quests.json`.
+Notes autosave to `~/.quest-manager/notes.json`. If an older
+`~/.quest-manager/quests.json` file exists and no notes file exists yet, the app
+imports those quests as notes.
 
 ## Run
 
@@ -21,7 +21,7 @@ Quest data autosaves to `~/.quest-manager/quests.json`.
 python quest_manager.py
 ```
 
-or, for older scripts:
+or:
 
 ```bash
 python Quest.py
@@ -30,18 +30,20 @@ python Quest.py
 ## Test
 
 ```bash
-python -m unittest test_quest.py
+python -m unittest test_notes.py
 ```
+
+## Export
+
+Use `Export Selected` or `Export All` in the app. Supported export formats:
+
+- Markdown: `.md`
+- JSON: `.json`
+- Plain text: `.txt`
+- HTML: `.html`
 
 ## Build
 
 ```bash
 pyinstaller Quest_Manager.exe.spec
 ```
-
-## Historical Files
-
-The newest full app source found in this workspace was `quest_v1_4_1.py`.
-Earlier files such as `Quest.py`, `Quest_v1_4.py`, and generated HTML/PDF
-exports are retained as historical artifacts, but new changes should happen in
-`quest_manager.py`.

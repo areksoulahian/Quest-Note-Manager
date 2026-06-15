@@ -1,8 +1,10 @@
 import datetime
+import html
 import json
 import sys
+import uuid
 from pathlib import Path
-from tkinter import PhotoImage
+from tkinter import PhotoImage, filedialog
 
 import ttkbootstrap as ttk
 from ttkbootstrap.constants import *
@@ -10,9 +12,15 @@ from ttkbootstrap.constants import *
 from version import __version__
 
 
-APP_NAME = "Quest Manager"
-DATE_FORMAT = "%m-%d-%Y"
-FILTERS = ("All", "Active", "Completed", "Due Today", "Overdue")
+APP_NAME = "Quest Notes"
+NOTE_COLORS = ("Default", "Yellow", "Green", "Blue", "Pink", "Purple")
+NOTE_FILTERS = ("All", "Pinned", "Active", "Archived")
+EXPORT_FORMATS = {
+    ".json": "json",
+    ".md": "markdown",
+    ".txt": "text",
+    ".html": "html",
+}
 
 
 def resource_path(relative_path):
@@ -20,173 +28,301 @@ def resource_path(relative_path):
     return base_path / relative_path
 
 
+def data_dir():
+    return Path.home() / ".quest-manager"
+
+
 def default_data_path():
-    return Path.home() / ".quest-manager" / "quests.json"
+    return data_dir() / "notes.json"
 
 
-def parse_due_date(date_str):
-    return datetime.datetime.strptime(date_str, DATE_FORMAT).date()
+def legacy_data_path():
+    return data_dir() / "quests.json"
 
 
-def is_valid_date(date_str):
-    try:
-        parse_due_date(date_str)
-        return True
-    except (TypeError, ValueError):
-        return False
+def timestamp_now():
+    return datetime.datetime.now().replace(microsecond=0).isoformat()
 
 
-def is_valid_priority(priority):
-    return priority is not None and 1 <= priority <= 5
+class NoteModel:
+    def __init__(
+        self,
+        title,
+        body,
+        tags="",
+        color="Default",
+        pinned=False,
+        archived=False,
+        created_at=None,
+        updated_at=None,
+        note_id=None,
+    ):
+        self.id = note_id or str(uuid.uuid4())
+        self.title = title.strip()
+        self.body = body.strip()
+        self.tags = tags.strip()
+        self.color = color if color in NOTE_COLORS else "Default"
+        self.pinned = bool(pinned)
+        self.archived = bool(archived)
+        self.created_at = created_at or timestamp_now()
+        self.updated_at = updated_at or self.created_at
 
+    @property
+    def preview(self):
+        text = " ".join(self.body.split())
+        return text[:120] + ("..." if len(text) > 120 else "")
 
-class QuestModel:
-    def __init__(self, title, description, due_date=None, priority=1, complete=False, category="General"):
-        self.title = title
-        self.description = description
-        self.due_date = due_date
-        self.priority = priority
-        self.complete = complete
-        self.category = category or "General"
+    def touch(self):
+        self.updated_at = timestamp_now()
 
-    def __str__(self):
-        status = "Yes" if self.complete else "No"
-        return f"[{status}] (Priority: {self.priority}) [{self.category}] {self.title}: {self.description}, Due: {self.due_date}"
+    def matches(self, search_text):
+        search_text = search_text.strip().lower()
+        if not search_text:
+            return True
+        haystack = " ".join([self.title, self.body, self.tags]).lower()
+        return search_text in haystack
 
     def to_dict(self):
         return {
+            "id": self.id,
             "title": self.title,
-            "description": self.description,
-            "due_date": self.due_date,
-            "priority": self.priority,
-            "complete": self.complete,
-            "category": self.category,
+            "body": self.body,
+            "tags": self.tags,
+            "color": self.color,
+            "pinned": self.pinned,
+            "archived": self.archived,
+            "created_at": self.created_at,
+            "updated_at": self.updated_at,
         }
 
     @staticmethod
     def from_dict(data):
-        return QuestModel(
-            title=data["title"],
-            description=data["description"],
-            due_date=data.get("due_date"),
-            priority=int(data.get("priority", 1)),
-            complete=bool(data.get("complete", False)),
-            category=data.get("category", "General"),
+        if "body" in data:
+            return NoteModel(
+                title=data.get("title", "Untitled"),
+                body=data.get("body", ""),
+                tags=data.get("tags", ""),
+                color=data.get("color", "Default"),
+                pinned=data.get("pinned", False),
+                archived=data.get("archived", False),
+                created_at=data.get("created_at"),
+                updated_at=data.get("updated_at"),
+                note_id=data.get("id"),
+            )
+
+        # v1.x quest migration
+        title = data.get("title") or data.get("description") or "Untitled quest"
+        body_parts = []
+        if data.get("description") and data.get("description") != title:
+            body_parts.append(data["description"])
+        if data.get("due_date"):
+            body_parts.append(f"Due: {data['due_date']}")
+        if data.get("priority"):
+            body_parts.append(f"Priority: {data['priority']}")
+        if data.get("complete"):
+            body_parts.append("Completed")
+
+        return NoteModel(
+            title=title,
+            body="\n".join(body_parts),
+            tags=data.get("category", "Imported"),
+            archived=bool(data.get("complete", False)),
         )
 
 
-class QuestController:
+class NotesController:
     def __init__(self, storage_path=None):
-        self.quests = []
+        self.notes = []
         self.storage_path = Path(storage_path) if storage_path else default_data_path()
 
-    def add_quest(self, quest):
-        self.quests.append(quest)
-        self.sort_quests()
+    def add_note(self, note):
+        self.notes.append(note)
+        self.sort_notes()
+        return note
+
+    def update_note(self, index, title, body, tags="", color="Default", pinned=False, archived=False):
+        if not 0 <= index < len(self.notes):
+            return False
+
+        note = self.notes[index]
+        note.title = title.strip()
+        note.body = body.strip()
+        note.tags = tags.strip()
+        note.color = color if color in NOTE_COLORS else "Default"
+        note.pinned = bool(pinned)
+        note.archived = bool(archived)
+        note.touch()
+        self.sort_notes()
         return True
 
-    def edit_quest(self, index, title, description, priority, category, due_date):
-        if 0 <= index < len(self.quests):
-            self.quests[index].title = title
-            self.quests[index].description = description
-            self.quests[index].priority = priority
-            self.quests[index].category = category or "General"
-            self.quests[index].due_date = due_date
-            self.sort_quests()
-            return True
-        return False
-
-    def delete_quest(self, index):
-        if 0 <= index < len(self.quests):
-            return self.quests.pop(index)
+    def delete_note(self, index):
+        if 0 <= index < len(self.notes):
+            return self.notes.pop(index)
         return None
 
-    def mark_complete(self, index):
-        if 0 <= index < len(self.quests):
-            self.quests[index].complete = not self.quests[index].complete
+    def toggle_archive(self, index):
+        if 0 <= index < len(self.notes):
+            self.notes[index].archived = not self.notes[index].archived
+            self.notes[index].touch()
+            self.sort_notes()
             return True
         return False
 
-    def sort_quests(self):
-        self.quests.sort(key=lambda quest: (
-            quest.complete,
-            quest.priority,
-            parse_due_date(quest.due_date) if is_valid_date(quest.due_date) else datetime.date.max,
-            quest.category.lower(),
-            quest.title.lower(),
-        ))
-
-    def get_quests(self):
-        return self.quests
-
-    def get_filtered_quests(self, filter_name="All", search_text=""):
-        search_text = search_text.strip().lower()
-        today = datetime.date.today()
-        results = []
-
-        for index, quest in enumerate(self.quests):
-            due_date = parse_due_date(quest.due_date) if is_valid_date(quest.due_date) else None
-            matches_filter = (
-                filter_name == "All"
-                or (filter_name == "Active" and not quest.complete)
-                or (filter_name == "Completed" and quest.complete)
-                or (filter_name == "Due Today" and due_date == today)
-                or (filter_name == "Overdue" and due_date is not None and due_date < today and not quest.complete)
-            )
-            haystack = " ".join([quest.title, quest.description, quest.category]).lower()
-            matches_search = not search_text or search_text in haystack
-
-            if matches_filter and matches_search:
-                results.append((index, quest))
-
-        return results
-
-    def save_quests(self, filename=None):
-        path = Path(filename) if filename else self.storage_path
-        path.parent.mkdir(parents=True, exist_ok=True)
-        quests_data = [quest.to_dict() for quest in self.quests]
-        with path.open("w", encoding="utf-8") as file:
-            json.dump(quests_data, file, indent=2)
-        return path
-
-    def load_quests(self, filename=None):
-        path = Path(filename) if filename else self.storage_path
-        try:
-            with path.open("r", encoding="utf-8") as file:
-                quests_data = json.load(file)
-        except FileNotFoundError:
-            self.quests = []
-            return True, "No saved quests yet."
-        except (json.JSONDecodeError, OSError) as error:
-            return False, f"Could not load quests: {error}"
-
-        if not isinstance(quests_data, list):
-            return False, "Could not load quests: save file must contain a list."
-
-        try:
-            self.quests = [QuestModel.from_dict(data) for data in quests_data]
-        except (KeyError, TypeError, ValueError) as error:
-            return False, f"Could not load quests: {error}"
-
-        self.sort_quests()
-        return True, f"Loaded {len(self.quests)} quest(s)."
-
-    def is_duplicate_priority(self, priority, exclude_index=None):
+    def toggle_pin(self, index):
+        if 0 <= index < len(self.notes):
+            self.notes[index].pinned = not self.notes[index].pinned
+            self.notes[index].touch()
+            self.sort_notes()
+            return True
         return False
 
-    def is_valid_date(self, date_str):
-        return is_valid_date(date_str)
+    def sort_notes(self):
+        def updated_at_value(note):
+            try:
+                return datetime.datetime.fromisoformat(note.updated_at)
+            except ValueError:
+                return datetime.datetime.min
 
-    def is_valid_priority(self, priority):
-        return is_valid_priority(priority)
+        self.notes.sort(key=lambda note: (
+            not note.pinned,
+            note.archived,
+            -updated_at_value(note).timestamp(),
+            note.title.lower(),
+        ))
+
+    def get_notes(self):
+        return self.notes
+
+    def find_note_index(self, note_id):
+        for index, note in enumerate(self.notes):
+            if note.id == note_id:
+                return index
+        return None
+
+    def get_filtered_notes(self, filter_name="All", search_text=""):
+        results = []
+        for index, note in enumerate(self.notes):
+            matches_filter = (
+                filter_name == "All"
+                or (filter_name == "Pinned" and note.pinned)
+                or (filter_name == "Active" and not note.archived)
+                or (filter_name == "Archived" and note.archived)
+            )
+            if matches_filter and note.matches(search_text):
+                results.append((index, note))
+        return results
+
+    def save_notes(self, filename=None):
+        path = Path(filename) if filename else self.storage_path
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with path.open("w", encoding="utf-8") as file:
+            json.dump([note.to_dict() for note in self.notes], file, indent=2)
+        return path
+
+    def load_notes(self, filename=None):
+        path = Path(filename) if filename else self.storage_path
+        source_path = path
+        if not source_path.exists() and filename is None and legacy_data_path().exists():
+            source_path = legacy_data_path()
+
+        try:
+            with source_path.open("r", encoding="utf-8") as file:
+                data = json.load(file)
+        except FileNotFoundError:
+            self.notes = []
+            return True, "No saved notes yet."
+        except (json.JSONDecodeError, OSError) as error:
+            return False, f"Could not load notes: {error}"
+
+        if not isinstance(data, list):
+            return False, "Could not load notes: save file must contain a list."
+
+        try:
+            self.notes = [NoteModel.from_dict(item) for item in data]
+        except (AttributeError, TypeError, ValueError) as error:
+            return False, f"Could not load notes: {error}"
+
+        self.sort_notes()
+        if source_path != path:
+            self.save_notes(path)
+            return True, f"Imported {len(self.notes)} quest(s) as notes."
+        return True, f"Loaded {len(self.notes)} note(s)."
+
+    def export_notes(self, filename, notes=None):
+        path = Path(filename)
+        export_format = EXPORT_FORMATS.get(path.suffix.lower(), "markdown")
+        notes = list(notes if notes is not None else self.notes)
+
+        if export_format == "json":
+            content = json.dumps([note.to_dict() for note in notes], indent=2)
+        elif export_format == "html":
+            content = self.export_html(notes)
+        elif export_format == "text":
+            content = self.export_text(notes)
+        else:
+            content = self.export_markdown(notes)
+
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(content, encoding="utf-8")
+        return path
+
+    def export_markdown(self, notes):
+        sections = ["# Quest Notes Export", ""]
+        for note in notes:
+            sections.append(f"## {note.title or 'Untitled'}")
+            meta = []
+            if note.tags:
+                meta.append(f"Tags: {note.tags}")
+            if note.pinned:
+                meta.append("Pinned")
+            if note.archived:
+                meta.append("Archived")
+            if meta:
+                sections.append("_" + " | ".join(meta) + "_")
+            sections.extend(["", note.body, ""])
+        return "\n".join(sections).strip() + "\n"
+
+    def export_text(self, notes):
+        blocks = []
+        for note in notes:
+            blocks.append(f"{note.title or 'Untitled'}\n{'=' * max(8, len(note.title))}\n{note.body}")
+        return "\n\n".join(blocks).strip() + "\n"
+
+    def export_html(self, notes):
+        cards = []
+        for note in notes:
+            tags = f"<p><strong>Tags:</strong> {html.escape(note.tags)}</p>" if note.tags else ""
+            body = html.escape(note.body).replace("\n", "<br>")
+            cards.append(
+                f"<article class='card {html.escape(note.color.lower())}'>"
+                f"<h2>{html.escape(note.title or 'Untitled')}</h2>"
+                f"{tags}<p>{body}</p></article>"
+            )
+        return (
+            "<!doctype html><html><head><meta charset='utf-8'>"
+            "<title>Quest Notes Export</title>"
+            "<style>body{font-family:Arial,sans-serif;margin:32px;background:#f6f7f9;}"
+            ".card{background:white;border:1px solid #ddd;border-radius:8px;padding:16px;margin:0 0 16px;}"
+            ".yellow{background:#fff8c5}.green{background:#dcf8df}.blue{background:#dcecff}"
+            ".pink{background:#ffe0ec}.purple{background:#eee2ff}</style></head><body>"
+            "<h1>Quest Notes Export</h1>"
+            + "".join(cards)
+            + "</body></html>"
+        )
 
 
-class QuestView:
+# Backward-compatible aliases for older imports and launch scripts.
+QuestModel = NoteModel
+QuestController = NotesController
+
+
+class NotesView:
     def __init__(self, root, controller):
         self.controller = controller
         self.root = root
         self.visible_indices = {}
-        self.selected_quest_index = None
+        self.selected_note_index = None
+        self.view_mode = ttk.StringVar(value="Cards")
         self.root.title(f"{APP_NAME} v{__version__}")
 
         icon_path = resource_path("shaqqqIcon.png")
@@ -194,233 +330,288 @@ class QuestView:
             self.icon = PhotoImage(file=str(icon_path))
             self.root.iconphoto(True, self.icon)
 
-        self.main_frame = ttk.Frame(root, padding=8)
+        self.main_frame = ttk.Frame(root, padding=10)
         self.main_frame.pack(fill=BOTH, expand=True)
         self.main_frame.grid_columnconfigure(0, weight=3)
         self.main_frame.grid_columnconfigure(1, weight=1)
         self.main_frame.grid_rowconfigure(1, weight=1)
 
-        self.create_filters()
-        self.create_quest_table()
-        self.create_buttons()
-        self.create_form()
+        self.create_toolbar()
+        self.create_content_area()
+        self.create_editor()
 
-        ok, message = self.controller.load_quests()
-        self.refresh_quests()
+        ok, message = self.controller.load_notes()
+        self.refresh_notes()
         self.show_message(message, "success" if ok else "warning")
 
-    def create_filters(self):
-        filter_frame = ttk.Frame(self.main_frame)
-        filter_frame.grid(row=0, column=0, columnspan=2, sticky=EW, pady=(0, 8))
-        filter_frame.grid_columnconfigure(1, weight=1)
+    def create_toolbar(self):
+        toolbar = ttk.Frame(self.main_frame)
+        toolbar.grid(row=0, column=0, columnspan=2, sticky=EW, pady=(0, 8))
+        toolbar.grid_columnconfigure(1, weight=1)
 
-        ttk.Label(filter_frame, text="Search").grid(row=0, column=0, sticky=W, padx=(0, 6))
+        ttk.Label(toolbar, text="Search").grid(row=0, column=0, sticky=W, padx=(0, 6))
         self.search_var = ttk.StringVar()
-        self.search_entry = ttk.Entry(filter_frame, textvariable=self.search_var)
-        self.search_entry.grid(row=0, column=1, sticky=EW, padx=(0, 8))
-        self.search_entry.bind("<KeyRelease>", lambda event: self.refresh_quests())
+        search_entry = ttk.Entry(toolbar, textvariable=self.search_var)
+        search_entry.grid(row=0, column=1, sticky=EW, padx=(0, 8))
+        search_entry.bind("<KeyRelease>", lambda event: self.refresh_notes())
 
-        self.filter_var = ttk.StringVar(value="All")
-        self.filter_menu = ttk.Combobox(filter_frame, textvariable=self.filter_var, values=FILTERS, state="readonly", width=14)
-        self.filter_menu.grid(row=0, column=2, sticky=E)
-        self.filter_menu.bind("<<ComboboxSelected>>", lambda event: self.refresh_quests())
+        self.filter_var = ttk.StringVar(value="Active")
+        filter_menu = ttk.Combobox(toolbar, textvariable=self.filter_var, values=NOTE_FILTERS, state="readonly", width=12)
+        filter_menu.grid(row=0, column=2, sticky=E, padx=(0, 8))
+        filter_menu.bind("<<ComboboxSelected>>", lambda event: self.refresh_notes())
 
-    def create_quest_table(self):
+        ttk.Radiobutton(toolbar, text="Cards", variable=self.view_mode, value="Cards", command=self.refresh_notes).grid(row=0, column=3)
+        ttk.Radiobutton(toolbar, text="List", variable=self.view_mode, value="List", command=self.refresh_notes).grid(row=0, column=4, padx=(4, 0))
+
+    def create_content_area(self):
         self.left_frame = ttk.Frame(self.main_frame)
-        self.left_frame.grid(row=1, column=0, sticky=NSEW, padx=(0, 8))
-        self.left_frame.grid_rowconfigure(0, weight=1)
+        self.left_frame.grid(row=1, column=0, sticky=NSEW, padx=(0, 10))
         self.left_frame.grid_columnconfigure(0, weight=1)
+        self.left_frame.grid_rowconfigure(0, weight=1)
 
-        columns = ("Title", "Priority", "Category", "Complete", "Description", "Due Date")
-        self.tree = ttk.Treeview(self.left_frame, columns=columns, show="headings")
-        for column in columns:
-            self.tree.heading(column, text=column if column != "Complete" else "Done?", anchor=W)
+        self.tree = ttk.Treeview(self.left_frame, columns=("Title", "Tags", "Pinned", "Archived", "Updated"), show="headings")
+        for column in ("Title", "Tags", "Pinned", "Archived", "Updated"):
+            self.tree.heading(column, text=column, anchor=W)
+        self.tree.column("Title", width=220, anchor=W)
+        self.tree.column("Tags", width=160, anchor=W)
+        self.tree.column("Pinned", width=70, anchor=W)
+        self.tree.column("Archived", width=80, anchor=W)
+        self.tree.column("Updated", width=160, anchor=W)
+        self.tree.bind("<<TreeviewSelect>>", self.on_list_select)
 
-        self.tree.column("Title", width=150, anchor=W)
-        self.tree.column("Priority", width=60, anchor=W)
-        self.tree.column("Category", width=100, anchor=W)
-        self.tree.column("Complete", width=50, anchor=W)
-        self.tree.column("Description", width=300, anchor=W)
-        self.tree.column("Due Date", width=90, anchor=W)
-        self.tree.grid(row=0, column=0, sticky=NSEW)
+        self.card_canvas = ttk.Canvas(self.left_frame, highlightthickness=0)
+        self.card_scrollbar = ttk.Scrollbar(self.left_frame, orient=VERTICAL, command=self.card_canvas.yview)
+        self.card_frame = ttk.Frame(self.card_canvas)
+        self.card_frame.bind("<Configure>", lambda event: self.card_canvas.configure(scrollregion=self.card_canvas.bbox("all")))
+        self.card_window = self.card_canvas.create_window((0, 0), window=self.card_frame, anchor=NW)
+        self.card_canvas.configure(yscrollcommand=self.card_scrollbar.set)
+        self.card_canvas.bind("<Configure>", lambda event: self.card_canvas.itemconfigure(self.card_window, width=event.width))
 
-        scrollbar = ttk.Scrollbar(self.left_frame, orient=VERTICAL, command=self.tree.yview)
-        scrollbar.grid(row=0, column=1, sticky=NS)
-        self.tree.configure(yscrollcommand=scrollbar.set)
+        self.action_frame = ttk.Frame(self.left_frame)
+        self.action_frame.grid(row=1, column=0, columnspan=2, sticky=EW, pady=(8, 0))
+        ttk.Button(self.action_frame, text="Pin", command=self.pin_selected, bootstyle=SECONDARY).pack(side=LEFT, padx=(0, 5))
+        ttk.Button(self.action_frame, text="Archive", command=self.archive_selected, bootstyle=WARNING).pack(side=LEFT, padx=5)
+        ttk.Button(self.action_frame, text="Delete", command=self.delete_selected, bootstyle=DANGER).pack(side=LEFT, padx=5)
+        ttk.Button(self.action_frame, text="Export Selected", command=self.export_selected, bootstyle=INFO).pack(side=LEFT, padx=5)
+        ttk.Button(self.action_frame, text="Export All", command=self.export_all, bootstyle=INFO).pack(side=LEFT, padx=5)
 
-    def create_buttons(self):
-        button_frame = ttk.Frame(self.left_frame)
-        button_frame.grid(row=1, column=0, columnspan=2, sticky=EW, pady=(8, 0))
+    def create_editor(self):
+        self.editor_frame = ttk.Frame(self.main_frame)
+        self.editor_frame.grid(row=1, column=1, sticky=NSEW)
+        self.editor_frame.grid_columnconfigure(0, weight=1)
 
-        ttk.Button(button_frame, text="Edit", command=self.show_edit_quest_fields, bootstyle=WARNING, width=12).pack(side=LEFT, padx=(0, 5))
-        ttk.Button(button_frame, text="Complete", command=self.mark_complete, bootstyle=SUCCESS, width=12).pack(side=LEFT, padx=5)
-        ttk.Button(button_frame, text="Delete", command=self.delete_quest, bootstyle=DANGER, width=12).pack(side=LEFT, padx=5)
-        ttk.Button(button_frame, text="Reload", command=self.load_quests, bootstyle=INFO, width=12).pack(side=LEFT, padx=5)
+        self.editor_title = ttk.Label(self.editor_frame, text="New Note", font=("", 15, "bold"))
+        self.editor_title.grid(row=0, column=0, sticky=W, pady=(0, 8))
 
-    def create_form(self):
-        self.right_frame = ttk.Frame(self.main_frame)
-        self.right_frame.grid(row=1, column=1, sticky=NSEW)
+        ttk.Label(self.editor_frame, text="Title").grid(row=1, column=0, sticky=W)
+        self.title_entry = ttk.Entry(self.editor_frame)
+        self.title_entry.grid(row=2, column=0, sticky=EW, pady=(2, 8))
 
-        self.form_title = ttk.Label(self.right_frame, text="New Quest", font=("", 14, "bold"))
-        self.form_title.pack(anchor=W, pady=(0, 8))
+        ttk.Label(self.editor_frame, text="Note").grid(row=3, column=0, sticky=W)
+        self.body_text = ttk.Text(self.editor_frame, height=12, wrap=WORD)
+        self.body_text.grid(row=4, column=0, sticky=NSEW, pady=(2, 8))
 
-        self.title_entry = self.add_form_field("Title")
-        self.description_entry = self.add_form_field("Description")
-        self.category_entry = self.add_form_field("Category")
-        self.category_entry.insert(0, "General")
-        self.priority_entry = self.add_form_field("Priority (1-5)")
-        ttk.Label(self.right_frame, text="Due Date").pack(anchor=W, pady=(4, 2))
-        self.due_date_entry = ttk.DateEntry(self.right_frame, dateformat=DATE_FORMAT, firstweekday=6, bootstyle=PRIMARY)
-        self.due_date_entry.pack(fill=X)
+        ttk.Label(self.editor_frame, text="Tags").grid(row=5, column=0, sticky=W)
+        self.tags_entry = ttk.Entry(self.editor_frame)
+        self.tags_entry.grid(row=6, column=0, sticky=EW, pady=(2, 8))
 
-        form_buttons = ttk.Frame(self.right_frame)
-        form_buttons.pack(fill=X, pady=(8, 0))
-        self.submit_button = ttk.Button(form_buttons, text="Add Quest", command=self.submit_form, bootstyle=PRIMARY)
-        self.submit_button.pack(side=LEFT, padx=(0, 5))
-        ttk.Button(form_buttons, text="Clear", command=self.clear_form, bootstyle=SECONDARY).pack(side=LEFT)
+        ttk.Label(self.editor_frame, text="Color").grid(row=7, column=0, sticky=W)
+        self.color_var = ttk.StringVar(value="Default")
+        self.color_menu = ttk.Combobox(self.editor_frame, textvariable=self.color_var, values=NOTE_COLORS, state="readonly")
+        self.color_menu.grid(row=8, column=0, sticky=EW, pady=(2, 8))
 
-        self.message_label = ttk.Label(self.right_frame, text="", bootstyle=INFO, wraplength=260)
-        self.message_label.pack(anchor=W, pady=(12, 0))
+        self.pinned_var = ttk.BooleanVar(value=False)
+        self.archived_var = ttk.BooleanVar(value=False)
+        ttk.Checkbutton(self.editor_frame, text="Pinned", variable=self.pinned_var).grid(row=9, column=0, sticky=W)
+        ttk.Checkbutton(self.editor_frame, text="Archived", variable=self.archived_var).grid(row=10, column=0, sticky=W, pady=(0, 8))
 
-    def add_form_field(self, label):
-        ttk.Label(self.right_frame, text=label).pack(anchor=W, pady=(4, 2))
-        entry = ttk.Entry(self.right_frame, width=32)
-        entry.pack(fill=X)
-        return entry
+        buttons = ttk.Frame(self.editor_frame)
+        buttons.grid(row=11, column=0, sticky=EW)
+        ttk.Button(buttons, text="Save Note", command=self.save_note, bootstyle=PRIMARY).pack(side=LEFT, padx=(0, 5))
+        ttk.Button(buttons, text="New", command=self.clear_editor, bootstyle=SECONDARY).pack(side=LEFT)
 
-    def refresh_quests(self):
-        selected_index = self.get_selected_index()
+        self.message_label = ttk.Label(self.editor_frame, text="", bootstyle=INFO, wraplength=280)
+        self.message_label.grid(row=12, column=0, sticky=W, pady=(12, 0))
+
+    def refresh_notes(self):
+        selected_index = self.selected_note_index
         self.visible_indices = {}
+        rows = self.controller.get_filtered_notes(self.filter_var.get(), self.search_var.get())
+
+        self.tree.grid_remove()
+        self.card_canvas.grid_remove()
+        self.card_scrollbar.grid_remove()
+
+        if self.view_mode.get() == "List":
+            self.refresh_list(rows, selected_index)
+            self.tree.grid(row=0, column=0, columnspan=2, sticky=NSEW)
+        else:
+            self.refresh_cards(rows, selected_index)
+            self.card_canvas.grid(row=0, column=0, sticky=NSEW)
+            self.card_scrollbar.grid(row=0, column=1, sticky=NS)
+
+    def refresh_list(self, rows, selected_index):
         for row in self.tree.get_children():
             self.tree.delete(row)
-
-        for row_id, (index, quest) in enumerate(self.controller.get_filtered_quests(self.filter_var.get(), self.search_var.get())):
+        for row_id, (index, note) in enumerate(rows):
             iid = str(row_id)
             self.visible_indices[iid] = index
-            status = "Yes" if quest.complete else "No"
             self.tree.insert("", END, iid=iid, values=(
-                quest.title, quest.priority, quest.category, status, quest.description, quest.due_date
+                note.title or "Untitled",
+                note.tags,
+                "Yes" if note.pinned else "No",
+                "Yes" if note.archived else "No",
+                note.updated_at,
             ))
             if selected_index == index:
                 self.tree.selection_set(iid)
 
-    def submit_form(self):
+    def refresh_cards(self, rows, selected_index):
+        for child in self.card_frame.winfo_children():
+            child.destroy()
+        for row_id, (index, note) in enumerate(rows):
+            iid = str(row_id)
+            self.visible_indices[iid] = index
+            card = ttk.Frame(self.card_frame, padding=10, bootstyle=SECONDARY if selected_index == index else DEFAULT)
+            card.grid(row=row_id // 2, column=row_id % 2, sticky=NSEW, padx=5, pady=5)
+            card.grid_columnconfigure(0, weight=1)
+            title = ("* " if note.pinned else "") + (note.title or "Untitled")
+            ttk.Label(card, text=title, font=("", 12, "bold"), wraplength=280).grid(row=0, column=0, sticky=W)
+            ttk.Label(card, text=note.preview or "Empty note", wraplength=280).grid(row=1, column=0, sticky=W, pady=(6, 4))
+            meta = " | ".join(part for part in [note.tags, note.color, "Archived" if note.archived else ""] if part)
+            ttk.Label(card, text=meta, bootstyle=SECONDARY, wraplength=280).grid(row=2, column=0, sticky=W)
+            card.bind("<Button-1>", lambda event, idx=index: self.select_card(idx))
+            for child in card.winfo_children():
+                child.bind("<Button-1>", lambda event, idx=index: self.select_card(idx))
+
+    def select_card(self, index):
+        self.selected_note_index = index
+        self.load_note_into_editor(index)
+        self.refresh_notes()
+
+    def on_list_select(self, event):
+        selected = self.tree.selection()
+        if not selected:
+            return
+        index = self.visible_indices.get(selected[0])
+        if index is not None:
+            self.selected_note_index = index
+            self.load_note_into_editor(index)
+
+    def load_note_into_editor(self, index):
+        note = self.controller.get_notes()[index]
+        self.editor_title.config(text="Editing Note")
+        self.clear_editor_fields()
+        self.title_entry.insert(0, note.title)
+        self.body_text.insert("1.0", note.body)
+        self.tags_entry.insert(0, note.tags)
+        self.color_var.set(note.color)
+        self.pinned_var.set(note.pinned)
+        self.archived_var.set(note.archived)
+
+    def save_note(self):
         title = self.title_entry.get().strip()
-        description = self.description_entry.get().strip()
-        category = self.category_entry.get().strip() or "General"
-        priority_text = self.priority_entry.get().strip()
-        due_date = self.get_entry_text(self.due_date_entry)
+        body = self.body_text.get("1.0", "end-1c").strip()
+        tags = self.tags_entry.get().strip()
+        color = self.color_var.get()
+        pinned = self.pinned_var.get()
+        archived = self.archived_var.get()
 
-        if not title or not description or not priority_text or not due_date:
-            self.show_message("Title, description, priority, and due date are required.", "warning")
+        if not title and not body:
+            self.show_message("Add a title or note before saving.", "warning")
             return
 
-        try:
-            priority = int(priority_text)
-        except ValueError:
-            self.show_message("Priority must be a number from 1 to 5.", "warning")
-            return
-
-        if not is_valid_priority(priority):
-            self.show_message("Priority must be a number from 1 to 5.", "warning")
-            return
-
-        if not is_valid_date(due_date):
-            self.show_message("Please enter a valid date in MM-DD-YYYY format.", "warning")
-            return
-
-        if self.selected_quest_index is None:
-            self.controller.add_quest(QuestModel(title, description, due_date, priority, category=category))
-            message = f"Quest '{title}' added."
+        if self.selected_note_index is None:
+            note = self.controller.add_note(NoteModel(title or "Untitled", body, tags, color, pinned, archived))
+            self.selected_note_index = self.controller.get_notes().index(note)
+            message = "Note added."
         else:
-            self.controller.edit_quest(self.selected_quest_index, title, description, priority, category, due_date)
-            message = f"Quest '{title}' updated."
+            note_id = self.controller.get_notes()[self.selected_note_index].id
+            self.controller.update_note(self.selected_note_index, title or "Untitled", body, tags, color, pinned, archived)
+            self.selected_note_index = self.controller.find_note_index(note_id)
+            message = "Note updated."
 
         self.autosave()
-        self.clear_form()
-        self.refresh_quests()
+        self.refresh_notes()
         self.show_message(message, "success")
 
-    def show_edit_quest_fields(self):
-        index = self.get_selected_index()
-        if index is None:
-            self.show_message("Please select a quest to edit.", "warning")
+    def clear_editor(self):
+        self.selected_note_index = None
+        self.editor_title.config(text="New Note")
+        self.clear_editor_fields()
+        self.refresh_notes()
+
+    def clear_editor_fields(self):
+        self.title_entry.delete(0, END)
+        self.body_text.delete("1.0", END)
+        self.tags_entry.delete(0, END)
+        self.color_var.set("Default")
+        self.pinned_var.set(False)
+        self.archived_var.set(False)
+
+    def pin_selected(self):
+        if self.require_selection():
+            note_id = self.controller.get_notes()[self.selected_note_index].id
+            self.controller.toggle_pin(self.selected_note_index)
+            self.selected_note_index = self.controller.find_note_index(note_id)
+            self.autosave()
+            self.refresh_notes()
+            self.load_note_into_editor(self.selected_note_index)
+
+    def archive_selected(self):
+        if self.require_selection():
+            note_id = self.controller.get_notes()[self.selected_note_index].id
+            self.controller.toggle_archive(self.selected_note_index)
+            self.selected_note_index = self.controller.find_note_index(note_id)
+            self.autosave()
+            self.refresh_notes()
+            self.load_note_into_editor(self.selected_note_index)
+
+    def delete_selected(self):
+        if self.require_selection():
+            removed = self.controller.delete_note(self.selected_note_index)
+            self.autosave()
+            self.clear_editor()
+            self.refresh_notes()
+            self.show_message(f"Deleted '{removed.title}'.", "success")
+
+    def export_selected(self):
+        if not self.require_selection():
             return
+        self.export_notes([self.controller.get_notes()[self.selected_note_index]])
 
-        quest = self.controller.get_quests()[index]
-        self.selected_quest_index = index
-        self.form_title.config(text="Editing Quest")
-        self.submit_button.config(text="Save Changes")
+    def export_all(self):
+        self.export_notes(self.controller.get_notes())
 
-        self.clear_entries()
-        self.title_entry.insert(0, quest.title)
-        self.description_entry.insert(0, quest.description)
-        self.category_entry.insert(0, quest.category)
-        self.priority_entry.insert(0, str(quest.priority))
-        self.set_entry_text(self.due_date_entry, quest.due_date)
-
-    def clear_form(self):
-        self.selected_quest_index = None
-        self.form_title.config(text="New Quest")
-        self.submit_button.config(text="Add Quest")
-        self.clear_entries()
-        self.category_entry.insert(0, "General")
-        self.set_entry_text(self.due_date_entry, datetime.date.today().strftime(DATE_FORMAT))
-
-    def clear_entries(self):
-        for entry in (self.title_entry, self.description_entry, self.category_entry, self.priority_entry, self.due_date_entry):
-            self.set_entry_text(entry, "")
-
-    def get_entry_text(self, entry):
-        widget = getattr(entry, "entry", entry)
-        return widget.get().strip()
-
-    def set_entry_text(self, entry, value):
-        widget = getattr(entry, "entry", entry)
-        widget.delete(0, END)
-        widget.insert(0, value)
-
-    def get_selected_index(self):
-        selected_item = self.tree.selection()
-        if not selected_item:
-            return None
-        return self.visible_indices.get(selected_item[0])
-
-    def mark_complete(self):
-        index = self.get_selected_index()
-        if index is None:
-            self.show_message("Please select a quest to mark complete.", "warning")
+    def export_notes(self, notes):
+        if not notes:
+            self.show_message("No notes to export.", "warning")
             return
+        filename = filedialog.asksaveasfilename(
+            title="Export notes",
+            defaultextension=".md",
+            filetypes=[
+                ("Markdown", "*.md"),
+                ("JSON", "*.json"),
+                ("Text", "*.txt"),
+                ("HTML", "*.html"),
+            ],
+        )
+        if filename:
+            path = self.controller.export_notes(filename, notes)
+            self.show_message(f"Exported to {path.name}.", "success")
 
-        self.controller.mark_complete(index)
-        self.autosave()
-        self.refresh_quests()
-        self.clear_form()
-        self.show_message("Quest status updated.", "success")
-
-    def delete_quest(self):
-        index = self.get_selected_index()
-        if index is None:
-            self.show_message("Please select a quest to delete.", "warning")
-            return
-
-        removed_quest = self.controller.delete_quest(index)
-        self.autosave()
-        self.refresh_quests()
-        self.clear_form()
-        self.show_message(f"Quest '{removed_quest.title}' deleted.", "success")
+    def require_selection(self):
+        if self.selected_note_index is None:
+            self.show_message("Select a note first.", "warning")
+            return False
+        return True
 
     def autosave(self):
         try:
-            self.controller.save_quests()
+            self.controller.save_notes()
         except OSError as error:
             self.show_message(f"Autosave failed: {error}", "danger")
-
-    def load_quests(self):
-        ok, message = self.controller.load_quests()
-        self.refresh_quests()
-        self.clear_form()
-        self.show_message(message, "success" if ok else "warning")
 
     def show_message(self, message, style):
         self.message_label.config(text=message, bootstyle=style)
@@ -429,9 +620,9 @@ class QuestView:
 
 def main():
     root = ttk.Window(themename="darkly")
-    root.geometry("1100x560")
-    controller = QuestController()
-    QuestView(root, controller)
+    root.geometry("1180x680")
+    controller = NotesController()
+    NotesView(root, controller)
     root.mainloop()
 
 

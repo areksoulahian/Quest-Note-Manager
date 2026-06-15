@@ -1,0 +1,94 @@
+import json
+import tempfile
+import unittest
+from pathlib import Path
+
+from quest_manager import NoteModel, NotesController
+
+
+class TestNoteModel(unittest.TestCase):
+    def test_to_dict_round_trip(self):
+        note = NoteModel("Idea", "Build card view", "app,ui", "Yellow", True)
+
+        loaded = NoteModel.from_dict(note.to_dict())
+
+        self.assertEqual(loaded.title, "Idea")
+        self.assertEqual(loaded.body, "Build card view")
+        self.assertEqual(loaded.tags, "app,ui")
+        self.assertEqual(loaded.color, "Yellow")
+        self.assertTrue(loaded.pinned)
+
+    def test_migrates_quest_dict_to_note(self):
+        note = NoteModel.from_dict({
+            "title": "Old quest",
+            "description": "Finish the UI",
+            "due_date": "01-01-2027",
+            "priority": 2,
+            "category": "Work",
+            "complete": True,
+        })
+
+        self.assertEqual(note.title, "Old quest")
+        self.assertIn("Finish the UI", note.body)
+        self.assertEqual(note.tags, "Work")
+        self.assertTrue(note.archived)
+
+
+class TestNotesController(unittest.TestCase):
+    def test_add_update_delete_note(self):
+        controller = NotesController()
+        controller.add_note(NoteModel("Draft", "Body"))
+
+        self.assertEqual(len(controller.get_notes()), 1)
+        self.assertTrue(controller.update_note(0, "Final", "Updated body", "tag", "Blue", True, False))
+        self.assertEqual(controller.get_notes()[0].title, "Final")
+        self.assertTrue(controller.get_notes()[0].pinned)
+
+        removed = controller.delete_note(0)
+        self.assertEqual(removed.title, "Final")
+        self.assertEqual(controller.get_notes(), [])
+
+    def test_filter_and_search_notes(self):
+        controller = NotesController()
+        controller.add_note(NoteModel("Groceries", "Buy milk", "home", pinned=True))
+        controller.add_note(NoteModel("Release", "Export markdown", "work", archived=True))
+
+        pinned = controller.get_filtered_notes("Pinned")
+        active_home = controller.get_filtered_notes("Active", "milk")
+        archived = controller.get_filtered_notes("Archived")
+
+        self.assertEqual([note.title for _, note in pinned], ["Groceries"])
+        self.assertEqual([note.title for _, note in active_home], ["Groceries"])
+        self.assertEqual([note.title for _, note in archived], ["Release"])
+
+    def test_save_load_and_export(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            temp_path = Path(temp_dir)
+            save_path = temp_path / "notes.json"
+            export_path = temp_path / "notes.md"
+            controller = NotesController(save_path)
+            controller.add_note(NoteModel("Export me", "Hello export", "demo"))
+            controller.save_notes()
+
+            loaded = NotesController(save_path)
+            ok, message = loaded.load_notes()
+            self.assertTrue(ok, message)
+            self.assertEqual(loaded.get_notes()[0].title, "Export me")
+
+            loaded.export_notes(export_path)
+            self.assertIn("Hello export", export_path.read_text(encoding="utf-8"))
+
+    def test_json_export(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            export_path = Path(temp_dir) / "notes.json"
+            controller = NotesController()
+            controller.add_note(NoteModel("JSON note", "Serializable"))
+
+            controller.export_notes(export_path)
+
+            data = json.loads(export_path.read_text(encoding="utf-8"))
+            self.assertEqual(data[0]["title"], "JSON note")
+
+
+if __name__ == "__main__":
+    unittest.main()

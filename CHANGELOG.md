@@ -1,5 +1,15 @@
 # Changelog
 
+## 2.0.0
+
+- Redesigned the app from a quest/task table into a Keep/Notally-style notes
+  app.
+- Added card view and list view.
+- Added note title, body, tags, color, pinned, and archived fields.
+- Added search and filters for All, Pinned, Active, and Archived notes.
+- Added export support for Markdown, JSON, plain text, and HTML.
+- Added migration from older `quests.json` data into `notes.json`.
+
 ## 1.5.1
 
 - Replaced the typed due-date field with a calendar date picker.

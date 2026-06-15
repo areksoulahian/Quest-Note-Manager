@@ -1,7 +1,7 @@
 [project]
 name = "quest-manager"
 dynamic = ["version"]
-description = "A small ttkbootstrap desktop quest and todo manager."
+description = "A small ttkbootstrap desktop notes app with card and list views."
 requires-python = ">=3.10"
 dependencies = [
     "ttkbootstrap>=1.10",

@@ -13,12 +13,14 @@ myenv/
 # Local app data
 quests.json
 test_quests.json
+notes.json
 
 # PyInstaller output
 build/
 dist/
 
 # Legacy snapshots and generated exports kept only for local reference
+archive/
 Quest_v1_4*.py
 quest_v1_4_1.py
 Questmanager.py
