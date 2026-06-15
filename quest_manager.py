@@ -619,7 +619,6 @@ class NotesView:
         index = self.visible_indices.get(selected[0])
         if index is not None:
             self.selected_note_index = index
-            self.refresh_notes()
 
     def load_note_into_editor(self, index):
         note = self.controller.get_notes()[index]

@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.3.2
+
+- Fixed a list-view crash caused by refreshing the list while processing row
+  selection events.
+
 ## 2.3.1
 
 - Moved New Note to the left of Search and narrowed the default window.
