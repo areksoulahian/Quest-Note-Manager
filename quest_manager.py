@@ -458,22 +458,22 @@ class NotesView:
     def create_toolbar(self):
         toolbar = ttk.Frame(self.main_frame)
         toolbar.grid(row=0, column=0, columnspan=2, sticky=EW, pady=(0, 8))
-        toolbar.grid_columnconfigure(1, weight=1)
+        toolbar.grid_columnconfigure(2, weight=1)
 
-        ttk.Label(toolbar, text="Search").grid(row=0, column=0, sticky=W, padx=(0, 6))
+        ttk.Button(toolbar, text="New Note", command=self.begin_new_note, bootstyle=PRIMARY).grid(row=0, column=0, padx=(0, 8))
+        ttk.Label(toolbar, text="Search").grid(row=0, column=1, sticky=W, padx=(0, 6))
         self.search_var = ttk.StringVar()
         search_entry = ttk.Entry(toolbar, textvariable=self.search_var)
-        search_entry.grid(row=0, column=1, sticky=EW, padx=(0, 8))
+        search_entry.grid(row=0, column=2, sticky=EW, padx=(0, 8))
         search_entry.bind("<KeyRelease>", lambda event: self.refresh_notes())
 
         self.filter_var = ttk.StringVar(value="Active")
         filter_menu = ttk.Combobox(toolbar, textvariable=self.filter_var, values=NOTE_FILTERS, state="readonly", width=12)
-        filter_menu.grid(row=0, column=2, sticky=E, padx=(0, 8))
+        filter_menu.grid(row=0, column=3, sticky=E, padx=(0, 8))
         filter_menu.bind("<<ComboboxSelected>>", lambda event: self.refresh_notes())
 
-        ttk.Radiobutton(toolbar, text="Cards", variable=self.view_mode, value="Cards", command=self.refresh_notes).grid(row=0, column=3)
-        ttk.Radiobutton(toolbar, text="List", variable=self.view_mode, value="List", command=self.refresh_notes).grid(row=0, column=4, padx=(4, 0))
-        ttk.Button(toolbar, text="New Note", command=self.begin_new_note, bootstyle=PRIMARY).grid(row=0, column=5, padx=(8, 0))
+        ttk.Radiobutton(toolbar, text="Cards", variable=self.view_mode, value="Cards", command=self.refresh_notes).grid(row=0, column=4)
+        ttk.Radiobutton(toolbar, text="List", variable=self.view_mode, value="List", command=self.refresh_notes).grid(row=0, column=5, padx=(4, 0))
 
         self.message_label = ttk.Label(toolbar, text="", bootstyle=INFO)
         self.message_label.grid(row=1, column=0, columnspan=6, sticky=W, pady=(8, 0))
@@ -704,12 +704,12 @@ class NotesView:
         self.archived_var.set(False)
 
     def begin_new_note(self):
-        self.clear_editor()
-        self.show_editor("note")
+        self.open_new_note_modal()
 
     def edit_selected(self):
-        if self.require_selection():
-            self.load_note_into_editor(self.selected_note_index)
+        note = self.get_selected_note()
+        if note is not None:
+            self.open_note_editor_modal(note.id)
 
     def view_selected(self):
         if self.require_selection():
@@ -767,6 +767,16 @@ class NotesView:
         ttk.Button(buttons, text="Edit", command=lambda: self.edit_from_modal(modal, note.id), bootstyle=PRIMARY).pack(side=LEFT)
         ttk.Button(buttons, text="Close", command=modal.destroy, bootstyle=SECONDARY).pack(side=RIGHT)
 
+    def get_selected_note(self):
+        if self.selected_note_index is None:
+            self.show_message("Select a note first.", "warning")
+            return None
+        if not 0 <= self.selected_note_index < len(self.controller.get_notes()):
+            self.selected_note_index = None
+            self.show_message("Select a note first.", "warning")
+            return None
+        return self.controller.get_notes()[self.selected_note_index]
+
     def populate_checklist_modal(self, parent, note_id, checklist_items):
         for row, item in enumerate(checklist_items):
             checked_var = ttk.BooleanVar(value=item.get("checked", False))
@@ -791,17 +801,30 @@ class NotesView:
             self.selected_note_index = index
             self.open_modal_editor(modal, note_id)
 
+    def open_note_editor_modal(self, note_id):
+        modal = Toplevel(self.root)
+        modal.transient(self.root)
+        modal.grab_set()
+        self.open_modal_editor(modal, note_id)
+
+    def open_new_note_modal(self):
+        modal = Toplevel(self.root)
+        modal.title("New Note")
+        modal.transient(self.root)
+        modal.grab_set()
+        self.open_modal_editor(modal, None)
+
     def open_modal_editor(self, modal, note_id):
-        index = self.controller.find_note_index(note_id)
-        if index is None:
+        index = self.controller.find_note_index(note_id) if note_id is not None else None
+        if note_id is not None and index is None:
             modal.destroy()
             return
 
-        note = self.controller.get_notes()[index]
+        note = self.controller.get_notes()[index] if index is not None else NoteModel("", "")
         for child in modal.winfo_children():
             child.destroy()
 
-        modal.title(f"Edit - {note.title or 'Untitled'}")
+        modal.title(f"Edit - {note.title or 'Untitled'}" if note_id else "New Note")
         modal.geometry("560x520")
 
         container = ttk.Frame(modal, padding=14)
@@ -873,8 +896,8 @@ class NotesView:
         return "break"
 
     def save_modal_note(self, modal, note_id, title_entry, body_text, tags_entry, color_var, pinned_var, archived_var, type_var):
-        index = self.controller.find_note_index(note_id)
-        if index is None:
+        index = self.controller.find_note_index(note_id) if note_id is not None else None
+        if note_id is not None and index is None:
             modal.destroy()
             return
 
@@ -887,22 +910,40 @@ class NotesView:
         if not title and not body and not checklist_items:
             return
 
-        self.controller.update_note(
-            index,
-            title,
-            body,
-            tags_entry.get().strip(),
-            color_var.get(),
-            pinned_var.get(),
-            archived_var.get(),
-            note_type,
-            checklist_items,
-        )
+        if note_id is None:
+            note = self.controller.add_note(
+                NoteModel(
+                    title,
+                    body,
+                    tags_entry.get().strip(),
+                    color_var.get(),
+                    pinned_var.get(),
+                    archived_var.get(),
+                    note_type=note_type,
+                    checklist_items=checklist_items,
+                )
+            )
+            note_id = note.id
+            message = "Note added."
+        else:
+            self.controller.update_note(
+                index,
+                title,
+                body,
+                tags_entry.get().strip(),
+                color_var.get(),
+                pinned_var.get(),
+                archived_var.get(),
+                note_type,
+                checklist_items,
+            )
+            message = "Note updated."
+
         self.selected_note_index = self.controller.find_note_index(note_id)
         self.autosave()
         self.refresh_notes()
         modal.destroy()
-        self.show_message("Note updated.", "success")
+        self.show_message(message, "success")
 
     def show_editor(self, note_type="note"):
         self.editor_visible = True
@@ -1007,7 +1048,7 @@ class NotesView:
 
 def main():
     root = ttk.Window(themename="darkly")
-    root.geometry("900x620")
+    root.geometry("820x620")
     controller = NotesController()
     NotesView(root, controller)
     root.mainloop()

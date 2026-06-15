@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.3.1
+
+- Moved New Note to the left of Search and narrowed the default window.
+- Routed New Note and Edit through modal editors instead of the side editor.
+- Improved Edit selection handling so it opens the selected note by stable ID.
+
 ## 2.3.0
 
 - Made the modal detail window editable.
