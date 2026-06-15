@@ -459,10 +459,9 @@ class NotesView:
         ttk.Radiobutton(toolbar, text="Cards", variable=self.view_mode, value="Cards", command=self.refresh_notes).grid(row=0, column=3)
         ttk.Radiobutton(toolbar, text="List", variable=self.view_mode, value="List", command=self.refresh_notes).grid(row=0, column=4, padx=(4, 0))
         ttk.Button(toolbar, text="New Note", command=self.begin_new_note, bootstyle=PRIMARY).grid(row=0, column=5, padx=(8, 0))
-        ttk.Button(toolbar, text="New Checklist", command=self.begin_new_checklist, bootstyle=SUCCESS).grid(row=0, column=6, padx=(4, 0))
 
         self.message_label = ttk.Label(toolbar, text="", bootstyle=INFO)
-        self.message_label.grid(row=1, column=0, columnspan=7, sticky=W, pady=(8, 0))
+        self.message_label.grid(row=1, column=0, columnspan=6, sticky=W, pady=(8, 0))
 
     def create_content_area(self):
         self.left_frame = ttk.Frame(self.main_frame)
@@ -519,6 +518,7 @@ class NotesView:
         self.body_label.grid(row=4, column=0, sticky=W)
         self.body_text = ttk.Text(self.editor_frame, height=12, wrap=WORD)
         self.body_text.grid(row=5, column=0, sticky=NSEW, pady=(2, 8))
+        self.body_text.bind("<Return>", self.handle_body_enter)
 
         ttk.Label(self.editor_frame, text="Tags").grid(row=6, column=0, sticky=W)
         self.tags_entry = ttk.Entry(self.editor_frame)
@@ -689,10 +689,6 @@ class NotesView:
         self.clear_editor()
         self.show_editor("note")
 
-    def begin_new_checklist(self):
-        self.clear_editor()
-        self.show_editor("checklist")
-
     def edit_selected(self):
         if self.require_selection():
             self.load_note_into_editor(self.selected_note_index)
@@ -713,9 +709,18 @@ class NotesView:
 
     def update_editor_type_labels(self):
         if self.note_type_var.get() == "checklist":
-            self.body_label.config(text="Checklist Items ([x] done, [ ] todo)")
+            self.body_label.config(text="Checklist Items")
+            if not self.body_text.get("1.0", "end-1c").strip():
+                self.body_text.insert("1.0", "[ ] ")
         else:
             self.body_label.config(text="Note")
+
+    def handle_body_enter(self, event):
+        if self.note_type_var.get() != "checklist":
+            return None
+
+        self.body_text.insert(INSERT, "\n[ ] ")
+        return "break"
 
     def pin_selected(self):
         if self.require_selection():
@@ -791,7 +796,7 @@ class NotesView:
 
 def main():
     root = ttk.Window(themename="darkly")
-    root.geometry("1180x680")
+    root.geometry("900x620")
     controller = NotesController()
     NotesView(root, controller)
     root.mainloop()

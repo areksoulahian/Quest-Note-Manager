@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.1.1
+
+- Reduced the default window width.
+- Removed the redundant New Checklist toolbar button.
+- Made checklist mode create a new unchecked item when pressing Enter.
+
 ## 2.1.0
 
 - Hid the editor by default so the app opens as a notes board.

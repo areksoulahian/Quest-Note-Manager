@@ -3,7 +3,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from quest_manager import NoteModel, NotesController
+from quest_manager import NoteModel, NotesController, checklist_items_from_text
 
 
 class TestNoteModel(unittest.TestCase):
@@ -35,6 +35,15 @@ class TestNoteModel(unittest.TestCase):
         self.assertEqual(loaded.checklist_items[0]["text"], "Milk")
         self.assertTrue(loaded.checklist_items[0]["checked"])
         self.assertIn("Coffee", loaded.preview)
+
+    def test_checklist_items_from_text(self):
+        items = checklist_items_from_text("[x] Milk\n[ ] Coffee\nTea")
+
+        self.assertEqual(items, [
+            {"text": "Milk", "checked": True},
+            {"text": "Coffee", "checked": False},
+            {"text": "Tea", "checked": False},
+        ])
 
     def test_migrates_quest_dict_to_note(self):
         note = NoteModel.from_dict({
