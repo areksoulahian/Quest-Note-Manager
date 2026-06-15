@@ -18,6 +18,24 @@ class TestNoteModel(unittest.TestCase):
         self.assertEqual(loaded.color, "Yellow")
         self.assertTrue(loaded.pinned)
 
+    def test_checklist_round_trip(self):
+        note = NoteModel(
+            "Groceries",
+            "",
+            note_type="checklist",
+            checklist_items=[
+                {"text": "Milk", "checked": True},
+                {"text": "Coffee", "checked": False},
+            ],
+        )
+
+        loaded = NoteModel.from_dict(note.to_dict())
+
+        self.assertEqual(loaded.note_type, "checklist")
+        self.assertEqual(loaded.checklist_items[0]["text"], "Milk")
+        self.assertTrue(loaded.checklist_items[0]["checked"])
+        self.assertIn("Coffee", loaded.preview)
+
     def test_migrates_quest_dict_to_note(self):
         note = NoteModel.from_dict({
             "title": "Old quest",
@@ -88,6 +106,26 @@ class TestNotesController(unittest.TestCase):
 
             data = json.loads(export_path.read_text(encoding="utf-8"))
             self.assertEqual(data[0]["title"], "JSON note")
+
+    def test_checklist_markdown_export(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            export_path = Path(temp_dir) / "checklist.md"
+            controller = NotesController()
+            controller.add_note(NoteModel(
+                "Packing",
+                "",
+                note_type="checklist",
+                checklist_items=[
+                    {"text": "Laptop", "checked": True},
+                    {"text": "Charger", "checked": False},
+                ],
+            ))
+
+            controller.export_notes(export_path)
+            content = export_path.read_text(encoding="utf-8")
+
+            self.assertIn("- [x] Laptop", content)
+            self.assertIn("- [ ] Charger", content)
 
 
 if __name__ == "__main__":

@@ -15,6 +15,7 @@ from version import __version__
 APP_NAME = "Quest Notes"
 NOTE_COLORS = ("Default", "Yellow", "Green", "Blue", "Pink", "Purple")
 NOTE_FILTERS = ("All", "Pinned", "Active", "Archived")
+NOTE_TYPES = ("note", "checklist")
 EXPORT_FORMATS = {
     ".json": "json",
     ".md": "markdown",
@@ -44,6 +45,49 @@ def timestamp_now():
     return datetime.datetime.now().replace(microsecond=0).isoformat()
 
 
+def normalize_checklist_items(items):
+    normalized = []
+    for item in items or []:
+        if isinstance(item, dict):
+            text = str(item.get("text", "")).strip()
+            checked = bool(item.get("checked", False))
+        else:
+            text = str(item).strip()
+            checked = False
+        if text:
+            normalized.append({"text": text, "checked": checked})
+    return normalized
+
+
+def checklist_items_from_text(text):
+    items = []
+    for line in text.splitlines():
+        value = line.strip()
+        if not value:
+            continue
+        checked = False
+        lower_value = value.lower()
+        for prefix in ("[x]", "x ", "- [x]", "* [x]"):
+            if lower_value.startswith(prefix):
+                checked = True
+                value = value[len(prefix):].strip()
+                break
+        for prefix in ("[ ]", "- [ ]", "* [ ]"):
+            if value.startswith(prefix):
+                value = value[len(prefix):].strip()
+                break
+        if value:
+            items.append({"text": value, "checked": checked})
+    return items
+
+
+def checklist_items_to_text(items):
+    return "\n".join(
+        f"{'[x]' if item.get('checked') else '[ ]'} {item.get('text', '')}"
+        for item in normalize_checklist_items(items)
+    )
+
+
 class NoteModel:
     def __init__(
         self,
@@ -56,6 +100,8 @@ class NoteModel:
         created_at=None,
         updated_at=None,
         note_id=None,
+        note_type="note",
+        checklist_items=None,
     ):
         self.id = note_id or str(uuid.uuid4())
         self.title = title.strip()
@@ -64,12 +110,20 @@ class NoteModel:
         self.color = color if color in NOTE_COLORS else "Default"
         self.pinned = bool(pinned)
         self.archived = bool(archived)
+        self.note_type = note_type if note_type in NOTE_TYPES else "note"
+        self.checklist_items = normalize_checklist_items(checklist_items)
         self.created_at = created_at or timestamp_now()
         self.updated_at = updated_at or self.created_at
 
     @property
     def preview(self):
-        text = " ".join(self.body.split())
+        if self.note_type == "checklist":
+            text = " ".join(
+                f"{'[x]' if item.get('checked') else '[ ]'} {item.get('text', '')}"
+                for item in self.checklist_items
+            )
+        else:
+            text = " ".join(self.body.split())
         return text[:120] + ("..." if len(text) > 120 else "")
 
     def touch(self):
@@ -79,7 +133,8 @@ class NoteModel:
         search_text = search_text.strip().lower()
         if not search_text:
             return True
-        haystack = " ".join([self.title, self.body, self.tags]).lower()
+        checklist_text = " ".join(item["text"] for item in self.checklist_items)
+        haystack = " ".join([self.title, self.body, checklist_text, self.tags]).lower()
         return search_text in haystack
 
     def to_dict(self):
@@ -91,6 +146,8 @@ class NoteModel:
             "color": self.color,
             "pinned": self.pinned,
             "archived": self.archived,
+            "note_type": self.note_type,
+            "checklist_items": self.checklist_items,
             "created_at": self.created_at,
             "updated_at": self.updated_at,
         }
@@ -108,6 +165,8 @@ class NoteModel:
                 created_at=data.get("created_at"),
                 updated_at=data.get("updated_at"),
                 note_id=data.get("id"),
+                note_type=data.get("note_type", "note"),
+                checklist_items=data.get("checklist_items", []),
             )
 
         # v1.x quest migration
@@ -140,7 +199,18 @@ class NotesController:
         self.sort_notes()
         return note
 
-    def update_note(self, index, title, body, tags="", color="Default", pinned=False, archived=False):
+    def update_note(
+        self,
+        index,
+        title,
+        body,
+        tags="",
+        color="Default",
+        pinned=False,
+        archived=False,
+        note_type="note",
+        checklist_items=None,
+    ):
         if not 0 <= index < len(self.notes):
             return False
 
@@ -151,6 +221,8 @@ class NotesController:
         note.color = color if color in NOTE_COLORS else "Default"
         note.pinned = bool(pinned)
         note.archived = bool(archived)
+        note.note_type = note_type if note_type in NOTE_TYPES else "note"
+        note.checklist_items = normalize_checklist_items(checklist_items)
         note.touch()
         self.sort_notes()
         return True
@@ -279,24 +351,46 @@ class NotesController:
                 meta.append("Archived")
             if meta:
                 sections.append("_" + " | ".join(meta) + "_")
-            sections.extend(["", note.body, ""])
+            if note.note_type == "checklist":
+                sections.append("")
+                sections.extend(
+                    f"- [{'x' if item.get('checked') else ' '}] {item.get('text', '')}"
+                    for item in note.checklist_items
+                )
+                sections.append("")
+            else:
+                sections.extend(["", note.body, ""])
         return "\n".join(sections).strip() + "\n"
 
     def export_text(self, notes):
         blocks = []
         for note in notes:
-            blocks.append(f"{note.title or 'Untitled'}\n{'=' * max(8, len(note.title))}\n{note.body}")
+            if note.note_type == "checklist":
+                body = "\n".join(
+                    f"{'[x]' if item.get('checked') else '[ ]'} {item.get('text', '')}"
+                    for item in note.checklist_items
+                )
+            else:
+                body = note.body
+            blocks.append(f"{note.title or 'Untitled'}\n{'=' * max(8, len(note.title))}\n{body}")
         return "\n\n".join(blocks).strip() + "\n"
 
     def export_html(self, notes):
         cards = []
         for note in notes:
             tags = f"<p><strong>Tags:</strong> {html.escape(note.tags)}</p>" if note.tags else ""
-            body = html.escape(note.body).replace("\n", "<br>")
+            if note.note_type == "checklist":
+                body = "<ul>" + "".join(
+                    f"<li><input type='checkbox' {'checked' if item.get('checked') else ''} disabled> "
+                    f"{html.escape(item.get('text', ''))}</li>"
+                    for item in note.checklist_items
+                ) + "</ul>"
+            else:
+                body = "<p>" + html.escape(note.body).replace("\n", "<br>") + "</p>"
             cards.append(
                 f"<article class='card {html.escape(note.color.lower())}'>"
                 f"<h2>{html.escape(note.title or 'Untitled')}</h2>"
-                f"{tags}<p>{body}</p></article>"
+                f"{tags}{body}</article>"
             )
         return (
             "<!doctype html><html><head><meta charset='utf-8'>"
@@ -322,6 +416,7 @@ class NotesView:
         self.root = root
         self.visible_indices = {}
         self.selected_note_index = None
+        self.editor_visible = False
         self.view_mode = ttk.StringVar(value="Cards")
         self.root.title(f"{APP_NAME} v{__version__}")
 
@@ -339,6 +434,7 @@ class NotesView:
         self.create_toolbar()
         self.create_content_area()
         self.create_editor()
+        self.hide_editor()
 
         ok, message = self.controller.load_notes()
         self.refresh_notes()
@@ -362,6 +458,11 @@ class NotesView:
 
         ttk.Radiobutton(toolbar, text="Cards", variable=self.view_mode, value="Cards", command=self.refresh_notes).grid(row=0, column=3)
         ttk.Radiobutton(toolbar, text="List", variable=self.view_mode, value="List", command=self.refresh_notes).grid(row=0, column=4, padx=(4, 0))
+        ttk.Button(toolbar, text="New Note", command=self.begin_new_note, bootstyle=PRIMARY).grid(row=0, column=5, padx=(8, 0))
+        ttk.Button(toolbar, text="New Checklist", command=self.begin_new_checklist, bootstyle=SUCCESS).grid(row=0, column=6, padx=(4, 0))
+
+        self.message_label = ttk.Label(toolbar, text="", bootstyle=INFO)
+        self.message_label.grid(row=1, column=0, columnspan=7, sticky=W, pady=(8, 0))
 
     def create_content_area(self):
         self.left_frame = ttk.Frame(self.main_frame)
@@ -389,6 +490,7 @@ class NotesView:
 
         self.action_frame = ttk.Frame(self.left_frame)
         self.action_frame.grid(row=1, column=0, columnspan=2, sticky=EW, pady=(8, 0))
+        ttk.Button(self.action_frame, text="Edit", command=self.edit_selected, bootstyle=PRIMARY).pack(side=LEFT, padx=(0, 5))
         ttk.Button(self.action_frame, text="Pin", command=self.pin_selected, bootstyle=SECONDARY).pack(side=LEFT, padx=(0, 5))
         ttk.Button(self.action_frame, text="Archive", command=self.archive_selected, bootstyle=WARNING).pack(side=LEFT, padx=5)
         ttk.Button(self.action_frame, text="Delete", command=self.delete_selected, bootstyle=DANGER).pack(side=LEFT, padx=5)
@@ -407,31 +509,35 @@ class NotesView:
         self.title_entry = ttk.Entry(self.editor_frame)
         self.title_entry.grid(row=2, column=0, sticky=EW, pady=(2, 8))
 
-        ttk.Label(self.editor_frame, text="Note").grid(row=3, column=0, sticky=W)
+        type_frame = ttk.Frame(self.editor_frame)
+        type_frame.grid(row=3, column=0, sticky=W, pady=(0, 8))
+        self.note_type_var = ttk.StringVar(value="note")
+        ttk.Radiobutton(type_frame, text="Note", variable=self.note_type_var, value="note", command=self.update_editor_type_labels).pack(side=LEFT)
+        ttk.Radiobutton(type_frame, text="Checklist", variable=self.note_type_var, value="checklist", command=self.update_editor_type_labels).pack(side=LEFT, padx=(8, 0))
+
+        self.body_label = ttk.Label(self.editor_frame, text="Note")
+        self.body_label.grid(row=4, column=0, sticky=W)
         self.body_text = ttk.Text(self.editor_frame, height=12, wrap=WORD)
-        self.body_text.grid(row=4, column=0, sticky=NSEW, pady=(2, 8))
+        self.body_text.grid(row=5, column=0, sticky=NSEW, pady=(2, 8))
 
-        ttk.Label(self.editor_frame, text="Tags").grid(row=5, column=0, sticky=W)
+        ttk.Label(self.editor_frame, text="Tags").grid(row=6, column=0, sticky=W)
         self.tags_entry = ttk.Entry(self.editor_frame)
-        self.tags_entry.grid(row=6, column=0, sticky=EW, pady=(2, 8))
+        self.tags_entry.grid(row=7, column=0, sticky=EW, pady=(2, 8))
 
-        ttk.Label(self.editor_frame, text="Color").grid(row=7, column=0, sticky=W)
+        ttk.Label(self.editor_frame, text="Color").grid(row=8, column=0, sticky=W)
         self.color_var = ttk.StringVar(value="Default")
         self.color_menu = ttk.Combobox(self.editor_frame, textvariable=self.color_var, values=NOTE_COLORS, state="readonly")
-        self.color_menu.grid(row=8, column=0, sticky=EW, pady=(2, 8))
+        self.color_menu.grid(row=9, column=0, sticky=EW, pady=(2, 8))
 
         self.pinned_var = ttk.BooleanVar(value=False)
         self.archived_var = ttk.BooleanVar(value=False)
-        ttk.Checkbutton(self.editor_frame, text="Pinned", variable=self.pinned_var).grid(row=9, column=0, sticky=W)
-        ttk.Checkbutton(self.editor_frame, text="Archived", variable=self.archived_var).grid(row=10, column=0, sticky=W, pady=(0, 8))
+        ttk.Checkbutton(self.editor_frame, text="Pinned", variable=self.pinned_var).grid(row=10, column=0, sticky=W)
+        ttk.Checkbutton(self.editor_frame, text="Archived", variable=self.archived_var).grid(row=11, column=0, sticky=W, pady=(0, 8))
 
         buttons = ttk.Frame(self.editor_frame)
-        buttons.grid(row=11, column=0, sticky=EW)
+        buttons.grid(row=12, column=0, sticky=EW)
         ttk.Button(buttons, text="Save Note", command=self.save_note, bootstyle=PRIMARY).pack(side=LEFT, padx=(0, 5))
-        ttk.Button(buttons, text="New", command=self.clear_editor, bootstyle=SECONDARY).pack(side=LEFT)
-
-        self.message_label = ttk.Label(self.editor_frame, text="", bootstyle=INFO, wraplength=280)
-        self.message_label.grid(row=12, column=0, sticky=W, pady=(12, 0))
+        ttk.Button(buttons, text="Close", command=self.hide_editor, bootstyle=SECONDARY).pack(side=LEFT)
 
     def refresh_notes(self):
         selected_index = self.selected_note_index
@@ -486,7 +592,6 @@ class NotesView:
 
     def select_card(self, index):
         self.selected_note_index = index
-        self.load_note_into_editor(index)
         self.refresh_notes()
 
     def on_list_select(self, event):
@@ -496,14 +601,18 @@ class NotesView:
         index = self.visible_indices.get(selected[0])
         if index is not None:
             self.selected_note_index = index
-            self.load_note_into_editor(index)
+            self.refresh_notes()
 
     def load_note_into_editor(self, index):
         note = self.controller.get_notes()[index]
         self.editor_title.config(text="Editing Note")
+        self.show_editor(note.note_type)
         self.clear_editor_fields()
         self.title_entry.insert(0, note.title)
-        self.body_text.insert("1.0", note.body)
+        if note.note_type == "checklist":
+            self.body_text.insert("1.0", checklist_items_to_text(note.checklist_items))
+        else:
+            self.body_text.insert("1.0", note.body)
         self.tags_entry.insert(0, note.tags)
         self.color_var.set(note.color)
         self.pinned_var.set(note.pinned)
@@ -511,33 +620,60 @@ class NotesView:
 
     def save_note(self):
         title = self.title_entry.get().strip()
-        body = self.body_text.get("1.0", "end-1c").strip()
+        raw_body = self.body_text.get("1.0", "end-1c").strip()
+        note_type = self.note_type_var.get()
+        checklist_items = checklist_items_from_text(raw_body) if note_type == "checklist" else []
+        body = checklist_items_to_text(checklist_items) if note_type == "checklist" else raw_body
         tags = self.tags_entry.get().strip()
         color = self.color_var.get()
         pinned = self.pinned_var.get()
         archived = self.archived_var.get()
 
-        if not title and not body:
+        if not title and not body and not checklist_items:
             self.show_message("Add a title or note before saving.", "warning")
             return
 
         if self.selected_note_index is None:
-            note = self.controller.add_note(NoteModel(title or "Untitled", body, tags, color, pinned, archived))
+            note = self.controller.add_note(
+                NoteModel(
+                    title or "Untitled",
+                    body,
+                    tags,
+                    color,
+                    pinned,
+                    archived,
+                    note_type=note_type,
+                    checklist_items=checklist_items,
+                )
+            )
             self.selected_note_index = self.controller.get_notes().index(note)
             message = "Note added."
         else:
             note_id = self.controller.get_notes()[self.selected_note_index].id
-            self.controller.update_note(self.selected_note_index, title or "Untitled", body, tags, color, pinned, archived)
+            self.controller.update_note(
+                self.selected_note_index,
+                title or "Untitled",
+                body,
+                tags,
+                color,
+                pinned,
+                archived,
+                note_type,
+                checklist_items,
+            )
             self.selected_note_index = self.controller.find_note_index(note_id)
             message = "Note updated."
 
         self.autosave()
         self.refresh_notes()
+        self.hide_editor()
         self.show_message(message, "success")
 
     def clear_editor(self):
         self.selected_note_index = None
         self.editor_title.config(text="New Note")
+        self.note_type_var.set("note")
+        self.update_editor_type_labels()
         self.clear_editor_fields()
         self.refresh_notes()
 
@@ -549,6 +685,38 @@ class NotesView:
         self.pinned_var.set(False)
         self.archived_var.set(False)
 
+    def begin_new_note(self):
+        self.clear_editor()
+        self.show_editor("note")
+
+    def begin_new_checklist(self):
+        self.clear_editor()
+        self.show_editor("checklist")
+
+    def edit_selected(self):
+        if self.require_selection():
+            self.load_note_into_editor(self.selected_note_index)
+
+    def show_editor(self, note_type="note"):
+        self.editor_visible = True
+        self.note_type_var.set(note_type if note_type in NOTE_TYPES else "note")
+        self.update_editor_type_labels()
+        self.editor_frame.grid(row=1, column=1, sticky=NSEW)
+        self.main_frame.grid_columnconfigure(0, weight=3)
+        self.main_frame.grid_columnconfigure(1, weight=1)
+
+    def hide_editor(self):
+        self.editor_visible = False
+        self.editor_frame.grid_remove()
+        self.main_frame.grid_columnconfigure(0, weight=1)
+        self.main_frame.grid_columnconfigure(1, weight=0)
+
+    def update_editor_type_labels(self):
+        if self.note_type_var.get() == "checklist":
+            self.body_label.config(text="Checklist Items ([x] done, [ ] todo)")
+        else:
+            self.body_label.config(text="Note")
+
     def pin_selected(self):
         if self.require_selection():
             note_id = self.controller.get_notes()[self.selected_note_index].id
@@ -556,7 +724,8 @@ class NotesView:
             self.selected_note_index = self.controller.find_note_index(note_id)
             self.autosave()
             self.refresh_notes()
-            self.load_note_into_editor(self.selected_note_index)
+            if self.editor_visible:
+                self.load_note_into_editor(self.selected_note_index)
 
     def archive_selected(self):
         if self.require_selection():
@@ -565,12 +734,14 @@ class NotesView:
             self.selected_note_index = self.controller.find_note_index(note_id)
             self.autosave()
             self.refresh_notes()
-            self.load_note_into_editor(self.selected_note_index)
+            if self.editor_visible:
+                self.load_note_into_editor(self.selected_note_index)
 
     def delete_selected(self):
         if self.require_selection():
             removed = self.controller.delete_note(self.selected_note_index)
             self.autosave()
+            self.hide_editor()
             self.clear_editor()
             self.refresh_notes()
             self.show_message(f"Deleted '{removed.title}'.", "success")

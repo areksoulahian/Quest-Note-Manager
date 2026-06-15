@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.1.0
+
+- Hid the editor by default so the app opens as a notes board.
+- Added New Note, New Checklist, and Edit actions that open the editor only
+  when needed.
+- Added checklist note support with persistence, search, card previews, and
+  Markdown, plain text, HTML, and JSON export.
+
 ## 2.0.0
 
 - Redesigned the app from a quest/task table into a Keep/Notally-style notes
