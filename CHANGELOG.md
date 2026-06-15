@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.4.0
+
+- Added created and modified dates to notes in list view, cards, modal view,
+  and exports.
+- Added dependency-free PDF export alongside Markdown, JSON, plain text, and
+  HTML export.
+
 ## 2.3.2
 
 - Fixed a list-view crash caused by refreshing the list while processing row

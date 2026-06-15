@@ -2,6 +2,7 @@ import datetime
 import html
 import json
 import sys
+import textwrap
 import uuid
 from pathlib import Path
 from tkinter import PhotoImage, Toplevel, filedialog
@@ -21,6 +22,7 @@ EXPORT_FORMATS = {
     ".md": "markdown",
     ".txt": "text",
     ".html": "html",
+    ".pdf": "pdf",
 }
 
 
@@ -43,6 +45,29 @@ def legacy_data_path():
 
 def timestamp_now():
     return datetime.datetime.now().replace(microsecond=0).isoformat()
+
+
+def format_timestamp(value):
+    if not value:
+        return "Unknown"
+    try:
+        return datetime.datetime.fromisoformat(value).strftime("%Y-%m-%d %H:%M")
+    except ValueError:
+        return value
+
+
+def note_metadata_parts(note):
+    parts = [
+        f"Created: {format_timestamp(note.created_at)}",
+        f"Modified: {format_timestamp(note.updated_at)}",
+    ]
+    if note.tags:
+        parts.append(f"Tags: {note.tags}")
+    if note.pinned:
+        parts.append("Pinned")
+    if note.archived:
+        parts.append("Archived")
+    return parts
 
 
 def normalize_checklist_items(items):
@@ -342,6 +367,9 @@ class NotesController:
 
         if export_format == "json":
             content = json.dumps([note.to_dict() for note in notes], indent=2)
+        elif export_format == "pdf":
+            self.export_pdf(path, notes)
+            return path
         elif export_format == "html":
             content = self.export_html(notes)
         elif export_format == "text":
@@ -357,13 +385,7 @@ class NotesController:
         sections = ["# Quest Notes Export", ""]
         for note in notes:
             sections.append(f"## {note.title or 'Untitled'}")
-            meta = []
-            if note.tags:
-                meta.append(f"Tags: {note.tags}")
-            if note.pinned:
-                meta.append("Pinned")
-            if note.archived:
-                meta.append("Archived")
+            meta = note_metadata_parts(note)
             if meta:
                 sections.append("_" + " | ".join(meta) + "_")
             if note.note_type == "checklist":
@@ -380,6 +402,7 @@ class NotesController:
     def export_text(self, notes):
         blocks = []
         for note in notes:
+            meta = " | ".join(note_metadata_parts(note))
             if note.note_type == "checklist":
                 body = "\n".join(
                     f"{'[x]' if item.get('checked') else '[ ]'} {item.get('text', '')}"
@@ -387,13 +410,13 @@ class NotesController:
                 )
             else:
                 body = note.body
-            blocks.append(f"{note.title or 'Untitled'}\n{'=' * max(8, len(note.title))}\n{body}")
+            blocks.append(f"{note.title or 'Untitled'}\n{'=' * max(8, len(note.title))}\n{meta}\n\n{body}")
         return "\n\n".join(blocks).strip() + "\n"
 
     def export_html(self, notes):
         cards = []
         for note in notes:
-            tags = f"<p><strong>Tags:</strong> {html.escape(note.tags)}</p>" if note.tags else ""
+            meta = "<p><strong>Details:</strong> " + html.escape(" | ".join(note_metadata_parts(note))) + "</p>"
             if note.note_type == "checklist":
                 body = "<ul>" + "".join(
                     f"<li><input type='checkbox' {'checked' if item.get('checked') else ''} disabled> "
@@ -405,7 +428,7 @@ class NotesController:
             cards.append(
                 f"<article class='card {html.escape(note.color.lower())}'>"
                 f"<h2>{html.escape(note.title or 'Untitled')}</h2>"
-                f"{tags}{body}</article>"
+                f"{meta}{body}</article>"
             )
         return (
             "<!doctype html><html><head><meta charset='utf-8'>"
@@ -418,6 +441,97 @@ class NotesController:
             + "".join(cards)
             + "</body></html>"
         )
+
+    def export_pdf(self, path, notes):
+        lines = ["Quest Notes Export", ""]
+        for note in notes:
+            lines.append(note.title or "Untitled")
+            lines.append("-" * max(8, len(note.title or "Untitled")))
+            lines.append(" | ".join(note_metadata_parts(note)))
+            lines.append("")
+            if note.note_type == "checklist":
+                lines.extend(
+                    f"{'[x]' if item.get('checked') else '[ ]'} {item.get('text', '')}"
+                    for item in note.checklist_items
+                )
+            else:
+                lines.extend(note.body.splitlines() or ["Empty note"])
+            lines.extend(["", ""])
+
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(self.build_pdf(lines))
+
+    def build_pdf(self, lines):
+        wrapped_lines = []
+        for line in lines:
+            if not line:
+                wrapped_lines.append("")
+                continue
+            wrapped_lines.extend(textwrap.wrap(line, width=88) or [""])
+
+        lines_per_page = 48
+        pages = [wrapped_lines[index:index + lines_per_page] for index in range(0, len(wrapped_lines), lines_per_page)] or [[]]
+
+        objects = [
+            b"<< /Type /Catalog /Pages 2 0 R >>",
+            None,
+            b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+        ]
+        page_refs = []
+
+        for page_lines in pages:
+            content = self.build_pdf_page_content(page_lines)
+            content_object_number = len(objects) + 1
+            objects.append(b"<< /Length " + str(len(content)).encode("ascii") + b" >>\nstream\n" + content + b"\nendstream")
+            page_object_number = len(objects) + 1
+            page_refs.append(f"{page_object_number} 0 R".encode("ascii"))
+            objects.append(
+                b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] "
+                b"/Resources << /Font << /F1 3 0 R >> >> /Contents "
+                + f"{content_object_number} 0 R".encode("ascii")
+                + b" >>"
+            )
+
+        objects[1] = (
+            b"<< /Type /Pages /Kids ["
+            + b" ".join(page_refs)
+            + b"] /Count "
+            + str(len(page_refs)).encode("ascii")
+            + b" >>"
+        )
+
+        output = bytearray(b"%PDF-1.4\n")
+        offsets = [0]
+        for index, obj in enumerate(objects, start=1):
+            offsets.append(len(output))
+            output.extend(f"{index} 0 obj\n".encode("ascii"))
+            output.extend(obj)
+            output.extend(b"\nendobj\n")
+
+        xref_offset = len(output)
+        output.extend(f"xref\n0 {len(objects) + 1}\n".encode("ascii"))
+        output.extend(b"0000000000 65535 f \n")
+        for offset in offsets[1:]:
+            output.extend(f"{offset:010d} 00000 n \n".encode("ascii"))
+        output.extend(
+            b"trailer\n<< /Size "
+            + str(len(objects) + 1).encode("ascii")
+            + b" /Root 1 0 R >>\nstartxref\n"
+            + str(xref_offset).encode("ascii")
+            + b"\n%%EOF\n"
+        )
+        return bytes(output)
+
+    def build_pdf_page_content(self, lines):
+        commands = ["BT", "/F1 11 Tf", "14 TL", "50 742 Td"]
+        for line in lines:
+            commands.append(f"({self.escape_pdf_text(line)}) Tj")
+            commands.append("T*")
+        commands.append("ET")
+        return "\n".join(commands).encode("latin-1", errors="replace")
+
+    def escape_pdf_text(self, text):
+        return str(text).replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)")
 
 
 # Backward-compatible aliases for older imports and launch scripts.
@@ -484,14 +598,19 @@ class NotesView:
         self.left_frame.grid_columnconfigure(0, weight=1)
         self.left_frame.grid_rowconfigure(0, weight=1)
 
-        self.tree = ttk.Treeview(self.left_frame, columns=("Title", "Tags", "Pinned", "Archived", "Updated"), show="headings")
-        for column in ("Title", "Tags", "Pinned", "Archived", "Updated"):
+        self.tree = ttk.Treeview(
+            self.left_frame,
+            columns=("Title", "Tags", "Created", "Modified", "Pinned", "Archived"),
+            show="headings",
+        )
+        for column in ("Title", "Tags", "Created", "Modified", "Pinned", "Archived"):
             self.tree.heading(column, text=column, anchor=W)
-        self.tree.column("Title", width=220, anchor=W)
-        self.tree.column("Tags", width=160, anchor=W)
+        self.tree.column("Title", width=180, anchor=W)
+        self.tree.column("Tags", width=110, anchor=W)
+        self.tree.column("Created", width=125, anchor=W)
+        self.tree.column("Modified", width=125, anchor=W)
         self.tree.column("Pinned", width=70, anchor=W)
         self.tree.column("Archived", width=80, anchor=W)
-        self.tree.column("Updated", width=160, anchor=W)
         self.tree.bind("<<TreeviewSelect>>", self.on_list_select)
         self.tree.bind("<Double-1>", lambda event: self.view_selected())
 
@@ -582,9 +701,10 @@ class NotesView:
             self.tree.insert("", END, iid=iid, values=(
                 note.title or "Untitled",
                 note.tags,
+                format_timestamp(note.created_at),
+                format_timestamp(note.updated_at),
                 "Yes" if note.pinned else "No",
                 "Yes" if note.archived else "No",
-                note.updated_at,
             ))
             if selected_index == index:
                 self.tree.selection_set(iid)
@@ -601,7 +721,8 @@ class NotesView:
             title = ("* " if note.pinned else "") + (note.title or "Untitled")
             ttk.Label(card, text=title, font=("", 12, "bold"), wraplength=280).grid(row=0, column=0, sticky=W)
             ttk.Label(card, text=note.preview or "Empty note", wraplength=280).grid(row=1, column=0, sticky=W, pady=(6, 4))
-            meta = " | ".join(part for part in [note.tags, note.color, "Archived" if note.archived else ""] if part)
+            color = note.color if note.color != "Default" else ""
+            meta = " | ".join(part for part in [color, *note_metadata_parts(note)] if part)
             ttk.Label(card, text=meta, bootstyle=SECONDARY, wraplength=280).grid(row=2, column=0, sticky=W)
             card.bind("<Button-1>", lambda event, idx=index: self.select_card(idx))
             for child in card.winfo_children():
@@ -733,7 +854,8 @@ class NotesView:
         title = ("* " if note.pinned else "") + (note.title or "Untitled")
         ttk.Label(container, text=title, font=("", 16, "bold"), wraplength=470).grid(row=0, column=0, sticky=EW)
 
-        meta = " | ".join(part for part in [note.tags, note.color, "Archived" if note.archived else ""] if part)
+        color = note.color if note.color != "Default" else ""
+        meta = " | ".join(part for part in [color, *note_metadata_parts(note)] if part)
         ttk.Label(container, text=meta, bootstyle=SECONDARY, wraplength=470).grid(row=1, column=0, sticky=EW, pady=(4, 12))
 
         body_frame = ttk.Frame(container)
@@ -1022,6 +1144,7 @@ class NotesView:
                 ("JSON", "*.json"),
                 ("Text", "*.txt"),
                 ("HTML", "*.html"),
+                ("PDF", "*.pdf"),
             ],
         )
         if filename:

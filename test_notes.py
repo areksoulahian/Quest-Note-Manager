@@ -136,6 +136,40 @@ class TestNotesController(unittest.TestCase):
             self.assertIn("- [x] Laptop", content)
             self.assertIn("- [ ] Charger", content)
 
+    def test_export_includes_created_and_modified_dates(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            export_path = Path(temp_dir) / "notes.txt"
+            controller = NotesController()
+            controller.add_note(NoteModel(
+                "Timed note",
+                "Has metadata",
+                created_at="2026-01-01T12:00:00",
+                updated_at="2026-01-02T13:30:00",
+            ))
+
+            controller.export_notes(export_path)
+            content = export_path.read_text(encoding="utf-8")
+
+            self.assertIn("Created: 2026-01-01 12:00", content)
+            self.assertIn("Modified: 2026-01-02 13:30", content)
+
+    def test_pdf_export(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            export_path = Path(temp_dir) / "notes.pdf"
+            controller = NotesController()
+            controller.add_note(NoteModel(
+                "PDF note",
+                "Printable body",
+                created_at="2026-01-01T12:00:00",
+                updated_at="2026-01-02T13:30:00",
+            ))
+
+            controller.export_notes(export_path)
+            content = export_path.read_bytes()
+
+            self.assertTrue(content.startswith(b"%PDF-1.4"))
+            self.assertIn(b"%%EOF", content)
+
     def test_set_checklist_item(self):
         controller = NotesController()
         note = controller.add_note(NoteModel(
