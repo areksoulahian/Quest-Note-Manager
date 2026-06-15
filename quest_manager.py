@@ -269,7 +269,9 @@ class QuestView:
         self.category_entry = self.add_form_field("Category")
         self.category_entry.insert(0, "General")
         self.priority_entry = self.add_form_field("Priority (1-5)")
-        self.due_date_entry = self.add_form_field("Due Date (MM-DD-YYYY)")
+        ttk.Label(self.right_frame, text="Due Date").pack(anchor=W, pady=(4, 2))
+        self.due_date_entry = ttk.DateEntry(self.right_frame, dateformat=DATE_FORMAT, firstweekday=6, bootstyle=PRIMARY)
+        self.due_date_entry.pack(fill=X)
 
         form_buttons = ttk.Frame(self.right_frame)
         form_buttons.pack(fill=X, pady=(8, 0))
@@ -307,7 +309,7 @@ class QuestView:
         description = self.description_entry.get().strip()
         category = self.category_entry.get().strip() or "General"
         priority_text = self.priority_entry.get().strip()
-        due_date = self.due_date_entry.get().strip()
+        due_date = self.get_entry_text(self.due_date_entry)
 
         if not title or not description or not priority_text or not due_date:
             self.show_message("Title, description, priority, and due date are required.", "warning")
@@ -355,7 +357,7 @@ class QuestView:
         self.description_entry.insert(0, quest.description)
         self.category_entry.insert(0, quest.category)
         self.priority_entry.insert(0, str(quest.priority))
-        self.due_date_entry.insert(0, quest.due_date)
+        self.set_entry_text(self.due_date_entry, quest.due_date)
 
     def clear_form(self):
         self.selected_quest_index = None
@@ -363,10 +365,20 @@ class QuestView:
         self.submit_button.config(text="Add Quest")
         self.clear_entries()
         self.category_entry.insert(0, "General")
+        self.set_entry_text(self.due_date_entry, datetime.date.today().strftime(DATE_FORMAT))
 
     def clear_entries(self):
         for entry in (self.title_entry, self.description_entry, self.category_entry, self.priority_entry, self.due_date_entry):
-            entry.delete(0, END)
+            self.set_entry_text(entry, "")
+
+    def get_entry_text(self, entry):
+        widget = getattr(entry, "entry", entry)
+        return widget.get().strip()
+
+    def set_entry_text(self, entry, value):
+        widget = getattr(entry, "entry", entry)
+        widget.delete(0, END)
+        widget.insert(0, value)
 
     def get_selected_index(self):
         selected_item = self.tree.selection()

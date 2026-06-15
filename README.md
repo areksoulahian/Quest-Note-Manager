@@ -8,7 +8,7 @@ safer save-file handling.
 
 ## Current Version
 
-The current release is `1.5.0`.
+The current release is `1.5.1`.
 
 Versioning now lives in one place: `version.py`. The canonical app entry point
 is `quest_manager.py`; `Quest.py` remains as a compatibility launcher.

@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.1
+
+- Replaced the typed due-date field with a calendar date picker.
+
 ## 1.5.0
 
 - Added autosave to `~/.quest-manager/quests.json`.
