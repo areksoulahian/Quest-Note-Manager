@@ -788,9 +788,121 @@ class NotesView:
     def edit_from_modal(self, modal, note_id):
         index = self.controller.find_note_index(note_id)
         if index is not None:
-            modal.destroy()
             self.selected_note_index = index
-            self.load_note_into_editor(index)
+            self.open_modal_editor(modal, note_id)
+
+    def open_modal_editor(self, modal, note_id):
+        index = self.controller.find_note_index(note_id)
+        if index is None:
+            modal.destroy()
+            return
+
+        note = self.controller.get_notes()[index]
+        for child in modal.winfo_children():
+            child.destroy()
+
+        modal.title(f"Edit - {note.title or 'Untitled'}")
+        modal.geometry("560x520")
+
+        container = ttk.Frame(modal, padding=14)
+        container.pack(fill=BOTH, expand=True)
+        container.grid_columnconfigure(0, weight=1)
+        container.grid_rowconfigure(5, weight=1)
+
+        ttk.Label(container, text="Edit Note", font=("", 16, "bold")).grid(row=0, column=0, sticky=W, pady=(0, 10))
+
+        ttk.Label(container, text="Title").grid(row=1, column=0, sticky=W)
+        title_entry = ttk.Entry(container)
+        title_entry.grid(row=2, column=0, sticky=EW, pady=(2, 8))
+        title_entry.insert(0, note.title)
+
+        type_var = ttk.StringVar(value=note.note_type)
+        type_frame = ttk.Frame(container)
+        type_frame.grid(row=3, column=0, sticky=W, pady=(0, 8))
+        ttk.Radiobutton(type_frame, text="Note", variable=type_var, value="note").pack(side=LEFT)
+        ttk.Radiobutton(type_frame, text="Checklist", variable=type_var, value="checklist").pack(side=LEFT, padx=(8, 0))
+
+        ttk.Label(container, text="Content").grid(row=4, column=0, sticky=W)
+        body_text = ttk.Text(container, wrap=WORD, height=12)
+        body_text.grid(row=5, column=0, sticky=NSEW, pady=(2, 8))
+        if note.note_type == "checklist":
+            body_text.insert("1.0", checklist_items_to_text(note.checklist_items))
+        else:
+            body_text.insert("1.0", note.body)
+
+        body_text.bind("<Return>", lambda event: self.modal_handle_enter(event, type_var, body_text))
+
+        ttk.Label(container, text="Tags").grid(row=6, column=0, sticky=W)
+        tags_entry = ttk.Entry(container)
+        tags_entry.grid(row=7, column=0, sticky=EW, pady=(2, 8))
+        tags_entry.insert(0, note.tags)
+
+        options = ttk.Frame(container)
+        options.grid(row=8, column=0, sticky=EW, pady=(0, 8))
+        color_var = ttk.StringVar(value=note.color)
+        ttk.Combobox(options, textvariable=color_var, values=NOTE_COLORS, state="readonly", width=12).pack(side=LEFT)
+        pinned_var = ttk.BooleanVar(value=note.pinned)
+        archived_var = ttk.BooleanVar(value=note.archived)
+        ttk.Checkbutton(options, text="Pinned", variable=pinned_var).pack(side=LEFT, padx=(10, 0))
+        ttk.Checkbutton(options, text="Archived", variable=archived_var).pack(side=LEFT, padx=(10, 0))
+
+        buttons = ttk.Frame(container)
+        buttons.grid(row=9, column=0, sticky=EW)
+        ttk.Button(
+            buttons,
+            text="Save",
+            command=lambda: self.save_modal_note(
+                modal,
+                note_id,
+                title_entry,
+                body_text,
+                tags_entry,
+                color_var,
+                pinned_var,
+                archived_var,
+                type_var,
+            ),
+            bootstyle=PRIMARY,
+        ).pack(side=LEFT)
+        ttk.Button(buttons, text="Cancel", command=modal.destroy, bootstyle=SECONDARY).pack(side=RIGHT)
+
+    def modal_handle_enter(self, event, type_var, body_text):
+        if type_var.get() != "checklist":
+            return None
+        body_text.insert(INSERT, "\n[ ] ")
+        return "break"
+
+    def save_modal_note(self, modal, note_id, title_entry, body_text, tags_entry, color_var, pinned_var, archived_var, type_var):
+        index = self.controller.find_note_index(note_id)
+        if index is None:
+            modal.destroy()
+            return
+
+        title = title_entry.get().strip() or "Untitled"
+        raw_body = body_text.get("1.0", "end-1c").strip()
+        note_type = type_var.get()
+        checklist_items = checklist_items_from_text(raw_body) if note_type == "checklist" else []
+        body = checklist_items_to_text(checklist_items) if note_type == "checklist" else raw_body
+
+        if not title and not body and not checklist_items:
+            return
+
+        self.controller.update_note(
+            index,
+            title,
+            body,
+            tags_entry.get().strip(),
+            color_var.get(),
+            pinned_var.get(),
+            archived_var.get(),
+            note_type,
+            checklist_items,
+        )
+        self.selected_note_index = self.controller.find_note_index(note_id)
+        self.autosave()
+        self.refresh_notes()
+        modal.destroy()
+        self.show_message("Note updated.", "success")
 
     def show_editor(self, note_type="note"):
         self.editor_visible = True

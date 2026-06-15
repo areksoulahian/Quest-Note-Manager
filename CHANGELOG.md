@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.3.0
+
+- Made the modal detail window editable.
+- The modal Edit action now switches the same window into an editor with Save
+  and Cancel controls.
+- Checklist editing in the modal supports Enter-to-new-item behavior.
+
 ## 2.2.0
 
 - Added a modal note viewer for card clicks, list double-clicks, and the View
