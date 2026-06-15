@@ -4,7 +4,7 @@ import json
 import sys
 import uuid
 from pathlib import Path
-from tkinter import PhotoImage, filedialog
+from tkinter import PhotoImage, Toplevel, filedialog
 
 import ttkbootstrap as ttk
 from ttkbootstrap.constants import *
@@ -248,6 +248,21 @@ class NotesController:
             return True
         return False
 
+    def set_checklist_item(self, note_id, item_index, checked):
+        index = self.find_note_index(note_id)
+        if index is None:
+            return None
+
+        note = self.notes[index]
+        if note.note_type != "checklist" or not 0 <= item_index < len(note.checklist_items):
+            return index
+
+        note.checklist_items[item_index]["checked"] = bool(checked)
+        note.body = checklist_items_to_text(note.checklist_items)
+        note.touch()
+        self.sort_notes()
+        return self.find_note_index(note_id)
+
     def sort_notes(self):
         def updated_at_value(note):
             try:
@@ -478,6 +493,7 @@ class NotesView:
         self.tree.column("Archived", width=80, anchor=W)
         self.tree.column("Updated", width=160, anchor=W)
         self.tree.bind("<<TreeviewSelect>>", self.on_list_select)
+        self.tree.bind("<Double-1>", lambda event: self.view_selected())
 
         self.card_canvas = ttk.Canvas(self.left_frame, highlightthickness=0)
         self.card_scrollbar = ttk.Scrollbar(self.left_frame, orient=VERTICAL, command=self.card_canvas.yview)
@@ -489,6 +505,7 @@ class NotesView:
 
         self.action_frame = ttk.Frame(self.left_frame)
         self.action_frame.grid(row=1, column=0, columnspan=2, sticky=EW, pady=(8, 0))
+        ttk.Button(self.action_frame, text="View", command=self.view_selected, bootstyle=INFO).pack(side=LEFT, padx=(0, 5))
         ttk.Button(self.action_frame, text="Edit", command=self.edit_selected, bootstyle=PRIMARY).pack(side=LEFT, padx=(0, 5))
         ttk.Button(self.action_frame, text="Pin", command=self.pin_selected, bootstyle=SECONDARY).pack(side=LEFT, padx=(0, 5))
         ttk.Button(self.action_frame, text="Archive", command=self.archive_selected, bootstyle=WARNING).pack(side=LEFT, padx=5)
@@ -593,6 +610,7 @@ class NotesView:
     def select_card(self, index):
         self.selected_note_index = index
         self.refresh_notes()
+        self.open_note_modal(index)
 
     def on_list_select(self, event):
         selected = self.tree.selection()
@@ -692,6 +710,87 @@ class NotesView:
     def edit_selected(self):
         if self.require_selection():
             self.load_note_into_editor(self.selected_note_index)
+
+    def view_selected(self):
+        if self.require_selection():
+            self.open_note_modal(self.selected_note_index)
+
+    def open_note_modal(self, index):
+        if index is None or not 0 <= index < len(self.controller.get_notes()):
+            return
+
+        note = self.controller.get_notes()[index]
+        modal = Toplevel(self.root)
+        modal.title(note.title or "Untitled")
+        modal.transient(self.root)
+        modal.grab_set()
+        modal.geometry("520x420")
+
+        container = ttk.Frame(modal, padding=14)
+        container.pack(fill=BOTH, expand=True)
+        container.grid_columnconfigure(0, weight=1)
+        container.grid_rowconfigure(2, weight=1)
+
+        title = ("* " if note.pinned else "") + (note.title or "Untitled")
+        ttk.Label(container, text=title, font=("", 16, "bold"), wraplength=470).grid(row=0, column=0, sticky=EW)
+
+        meta = " | ".join(part for part in [note.tags, note.color, "Archived" if note.archived else ""] if part)
+        ttk.Label(container, text=meta, bootstyle=SECONDARY, wraplength=470).grid(row=1, column=0, sticky=EW, pady=(4, 12))
+
+        body_frame = ttk.Frame(container)
+        body_frame.grid(row=2, column=0, sticky=NSEW)
+        body_frame.grid_columnconfigure(0, weight=1)
+        body_frame.grid_rowconfigure(0, weight=1)
+
+        if note.note_type == "checklist":
+            body_canvas = ttk.Canvas(body_frame, highlightthickness=0)
+            body_scrollbar = ttk.Scrollbar(body_frame, orient=VERTICAL, command=body_canvas.yview)
+            checklist_frame = ttk.Frame(body_canvas)
+            checklist_frame.bind("<Configure>", lambda event: body_canvas.configure(scrollregion=body_canvas.bbox("all")))
+            window_id = body_canvas.create_window((0, 0), window=checklist_frame, anchor=NW)
+            body_canvas.configure(yscrollcommand=body_scrollbar.set)
+            body_canvas.bind("<Configure>", lambda event: body_canvas.itemconfigure(window_id, width=event.width))
+            body_canvas.grid(row=0, column=0, sticky=NSEW)
+            body_scrollbar.grid(row=0, column=1, sticky=NS)
+            self.populate_checklist_modal(checklist_frame, note.id, note.checklist_items)
+        else:
+            text = ttk.Text(body_frame, wrap=WORD, height=12)
+            text.grid(row=0, column=0, sticky=NSEW)
+            text.insert("1.0", note.body or "Empty note")
+            text.configure(state=DISABLED)
+            text_scrollbar = ttk.Scrollbar(body_frame, orient=VERTICAL, command=text.yview)
+            text_scrollbar.grid(row=0, column=1, sticky=NS)
+            text.configure(yscrollcommand=text_scrollbar.set)
+
+        buttons = ttk.Frame(container)
+        buttons.grid(row=3, column=0, sticky=EW, pady=(12, 0))
+        ttk.Button(buttons, text="Edit", command=lambda: self.edit_from_modal(modal, note.id), bootstyle=PRIMARY).pack(side=LEFT)
+        ttk.Button(buttons, text="Close", command=modal.destroy, bootstyle=SECONDARY).pack(side=RIGHT)
+
+    def populate_checklist_modal(self, parent, note_id, checklist_items):
+        for row, item in enumerate(checklist_items):
+            checked_var = ttk.BooleanVar(value=item.get("checked", False))
+            checkbox = ttk.Checkbutton(
+                parent,
+                text=item.get("text", ""),
+                variable=checked_var,
+                command=lambda idx=row, var=checked_var: self.checklist_item_clicked(note_id, idx, var.get()),
+            )
+            checkbox.grid(row=row, column=0, sticky=W, pady=3)
+        if not checklist_items:
+            ttk.Label(parent, text="Empty checklist", bootstyle=SECONDARY).grid(row=0, column=0, sticky=W)
+
+    def checklist_item_clicked(self, note_id, item_index, checked):
+        self.selected_note_index = self.controller.set_checklist_item(note_id, item_index, checked)
+        self.autosave()
+        self.refresh_notes()
+
+    def edit_from_modal(self, modal, note_id):
+        index = self.controller.find_note_index(note_id)
+        if index is not None:
+            modal.destroy()
+            self.selected_note_index = index
+            self.load_note_into_editor(index)
 
     def show_editor(self, note_type="note"):
         self.editor_visible = True

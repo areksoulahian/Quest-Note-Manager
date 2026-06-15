@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.2.0
+
+- Added a modal note viewer for card clicks, list double-clicks, and the View
+  action.
+- Added clickable checklist checkboxes in the modal viewer.
+- Checklist item changes now autosave and refresh the board.
+
 ## 2.1.1
 
 - Reduced the default window width.

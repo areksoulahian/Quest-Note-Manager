@@ -136,6 +136,24 @@ class TestNotesController(unittest.TestCase):
             self.assertIn("- [x] Laptop", content)
             self.assertIn("- [ ] Charger", content)
 
+    def test_set_checklist_item(self):
+        controller = NotesController()
+        note = controller.add_note(NoteModel(
+            "Packing",
+            "",
+            note_type="checklist",
+            checklist_items=[
+                {"text": "Laptop", "checked": False},
+            ],
+        ))
+
+        new_index = controller.set_checklist_item(note.id, 0, True)
+
+        self.assertIsNotNone(new_index)
+        updated = controller.get_notes()[new_index]
+        self.assertTrue(updated.checklist_items[0]["checked"])
+        self.assertIn("[x] Laptop", updated.body)
+
 
 if __name__ == "__main__":
     unittest.main()
