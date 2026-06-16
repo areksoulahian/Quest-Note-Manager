@@ -742,11 +742,13 @@ class NotesView:
                 if child == pin_button:
                     continue
                 child.bind("<Button-1>", lambda event, idx=index: self.select_card(idx))
+            self.bind_mousewheel_tree(card)
 
         if selected_index is not None:
             self.root.after_idle(lambda: self.scroll_selected_card_into_view(selected_index))
 
     def bind_app_shortcuts(self):
+        self.bind_mousewheel_tree(self.root)
         self.root.bind_all("<MouseWheel>", self.handle_card_mousewheel)
         self.root.bind_all("<Button-4>", self.handle_card_mousewheel)
         self.root.bind_all("<Button-5>", self.handle_card_mousewheel)
@@ -755,6 +757,13 @@ class NotesView:
         self.root.bind_all("<Left>", self.handle_card_arrow)
         self.root.bind_all("<Right>", self.handle_card_arrow)
         self.root.bind_all("<Return>", self.handle_card_enter)
+
+    def bind_mousewheel_tree(self, widget):
+        widget.bind("<MouseWheel>", self.handle_card_mousewheel, add="+")
+        widget.bind("<Button-4>", self.handle_card_mousewheel, add="+")
+        widget.bind("<Button-5>", self.handle_card_mousewheel, add="+")
+        for child in widget.winfo_children():
+            self.bind_mousewheel_tree(child)
 
     def select_card(self, index):
         self.selected_note_index = index

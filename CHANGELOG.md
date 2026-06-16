@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.4.5
+
+- Bound trackpad and mouse-wheel scrolling directly to the main window, toolbar,
+  action area, and cards so card view scrolls from the app body.
+
 ## 2.4.4
 
 - Expanded trackpad and mouse-wheel scrolling so card view scrolls from the

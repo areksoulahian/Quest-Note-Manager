@@ -6,7 +6,7 @@ notes, search, card view, list view, autosave, and exports.
 
 ## Current Version
 
-The current release is `2.4.4`.
+The current release is `2.4.5`.
 
 The app entry point is `quest_manager.py`; `Quest.py` remains as a compatibility
 launcher for older habits and scripts.
