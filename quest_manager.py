@@ -9,12 +9,12 @@ from tkinter import PhotoImage, Toplevel, filedialog
 
 import ttkbootstrap as ttk
 from ttkbootstrap.constants import *
+from ttkbootstrap.widgets.scrolled import ScrolledFrame
 
 from version import __version__
 
 
 APP_NAME = "Quest Notes"
-SCROLL_BINDTAG = "QuestNotesScroll"
 NOTE_COLORS = ("Default", "Yellow", "Green", "Blue", "Pink", "Purple")
 NOTE_FILTERS = ("All", "Pinned", "Active", "Archived")
 NOTE_TYPES = ("note", "checklist")
@@ -616,17 +616,10 @@ class NotesView:
         self.tree.bind("<<TreeviewSelect>>", self.on_list_select)
         self.tree.bind("<Double-1>", lambda event: self.view_selected())
 
-        self.card_canvas = ttk.Canvas(self.left_frame, highlightthickness=0)
-        self.card_scrollbar = ttk.Scrollbar(self.left_frame, orient=VERTICAL, command=self.card_canvas.yview)
-        self.card_frame = ttk.Frame(self.card_canvas)
+        self.card_scroller = ScrolledFrame(self.left_frame, padding=0, autohide=False)
+        self.card_frame = self.card_scroller
         self.card_frame.grid_columnconfigure(0, weight=1)
         self.card_frame.grid_columnconfigure(1, weight=1)
-        self.card_frame.bind("<Configure>", lambda event: self.card_canvas.configure(scrollregion=self.card_canvas.bbox("all")))
-        self.card_window = self.card_canvas.create_window((0, 0), window=self.card_frame, anchor=NW)
-        self.card_canvas.configure(yscrollcommand=self.card_scrollbar.set)
-        self.card_canvas.bind("<Configure>", lambda event: self.card_canvas.itemconfigure(self.card_window, width=event.width))
-        self.card_canvas.bind("<Enter>", lambda event: self.card_canvas.focus_set())
-        self.card_frame.bind("<Enter>", lambda event: self.card_canvas.focus_set())
 
         self.action_frame = ttk.Frame(self.left_frame)
         self.action_frame.grid(row=1, column=0, columnspan=2, sticky=EW, pady=(8, 0))
@@ -687,16 +680,14 @@ class NotesView:
         rows = self.controller.get_filtered_notes(self.filter_var.get(), self.search_var.get())
 
         self.tree.grid_remove()
-        self.card_canvas.grid_remove()
-        self.card_scrollbar.grid_remove()
+        self.card_scroller.grid_remove()
 
         if self.view_mode.get() == "List":
             self.refresh_list(rows, selected_index)
             self.tree.grid(row=0, column=0, columnspan=2, sticky=NSEW)
         else:
             self.refresh_cards(rows, selected_index)
-            self.card_canvas.grid(row=0, column=0, sticky=NSEW)
-            self.card_scrollbar.grid(row=0, column=1, sticky=NS)
+            self.card_scroller.grid(row=0, column=0, columnspan=2, sticky=NSEW)
 
     def refresh_list(self, rows, selected_index):
         for row in self.tree.get_children():
@@ -743,31 +734,16 @@ class NotesView:
                 if child == pin_button:
                     continue
                 child.bind("<Button-1>", lambda event, idx=index: self.select_card(idx))
-            self.bind_mousewheel_tree(card)
 
         if selected_index is not None:
             self.root.after_idle(lambda: self.scroll_selected_card_into_view(selected_index))
 
     def bind_app_shortcuts(self):
-        self.bind_mousewheel_tree(self.root)
-        self.root.bind_class(SCROLL_BINDTAG, "<MouseWheel>", self.handle_card_mousewheel)
-        self.root.bind_class(SCROLL_BINDTAG, "<Button-4>", self.handle_card_mousewheel)
-        self.root.bind_class(SCROLL_BINDTAG, "<Button-5>", self.handle_card_mousewheel)
-        self.root.bind_all("<MouseWheel>", self.handle_card_mousewheel)
-        self.root.bind_all("<Button-4>", self.handle_card_mousewheel)
-        self.root.bind_all("<Button-5>", self.handle_card_mousewheel)
         self.root.bind_all("<Up>", self.handle_card_arrow)
         self.root.bind_all("<Down>", self.handle_card_arrow)
         self.root.bind_all("<Left>", self.handle_card_arrow)
         self.root.bind_all("<Right>", self.handle_card_arrow)
         self.root.bind_all("<Return>", self.handle_card_enter)
-
-    def bind_mousewheel_tree(self, widget):
-        bindtags = widget.bindtags()
-        if SCROLL_BINDTAG not in bindtags:
-            widget.bindtags((SCROLL_BINDTAG, *bindtags))
-        for child in widget.winfo_children():
-            self.bind_mousewheel_tree(child)
 
     def select_card(self, index):
         self.selected_note_index = index
@@ -777,23 +753,6 @@ class NotesView:
     def select_card_without_opening(self, index):
         self.selected_note_index = index
         self.refresh_notes()
-
-    def handle_card_mousewheel(self, event):
-        if self.view_mode.get() != "Cards" or not self.is_main_window_event(event) or self.event_is_typing_target(event):
-            return None
-
-        if getattr(event, "num", None) == 4:
-            units = -3
-        elif getattr(event, "num", None) == 5:
-            units = 3
-        else:
-            delta = getattr(event, "delta", 0)
-            if delta == 0:
-                return None
-            units = -1 if delta > 0 else 1
-
-        self.card_canvas.yview_scroll(units, "units")
-        return "break"
 
     def handle_card_arrow(self, event):
         if self.view_mode.get() != "Cards" or not self.focus_allows_card_shortcuts():
@@ -830,9 +789,6 @@ class NotesView:
             self.view_selected()
         return "break"
 
-    def is_main_window_event(self, event):
-        return event.widget.winfo_toplevel() == self.root
-
     def is_descendant(self, widget, ancestor):
         while widget is not None:
             if widget == ancestor:
@@ -846,9 +802,6 @@ class NotesView:
             return False
         return focus.winfo_class() in {"Entry", "TEntry", "Text", "TCombobox", "Spinbox", "TSpinbox"}
 
-    def event_is_typing_target(self, event):
-        return event.widget.winfo_class() in {"Entry", "TEntry", "Text", "TCombobox", "Spinbox", "TSpinbox"}
-
     def focus_allows_card_shortcuts(self):
         if self.focus_is_typing_target():
             return False
@@ -857,7 +810,7 @@ class NotesView:
             focus is None
             or focus == self.root
             or self.is_descendant(focus, self.left_frame)
-            or self.is_descendant(focus, self.card_canvas)
+            or self.is_descendant(focus, self.card_scroller)
             or self.is_descendant(focus, self.card_frame)
         )
 
@@ -875,18 +828,18 @@ class NotesView:
             return
 
         card = widgets[0]
-        self.card_canvas.update_idletasks()
-        canvas_height = self.card_canvas.winfo_height()
+        self.card_scroller.update_idletasks()
+        canvas_height = self.card_scroller.container.winfo_height()
         content_height = max(self.card_frame.winfo_height(), 1)
         card_top = card.winfo_y()
         card_bottom = card_top + card.winfo_height()
-        view_top = self.card_canvas.canvasy(0)
+        view_top = -self.card_frame.winfo_y()
         view_bottom = view_top + canvas_height
 
         if card_top < view_top:
-            self.card_canvas.yview_moveto(card_top / content_height)
+            self.card_scroller.yview_moveto(card_top / content_height)
         elif card_bottom > view_bottom:
-            self.card_canvas.yview_moveto(max(0, (card_bottom - canvas_height) / content_height))
+            self.card_scroller.yview_moveto(max(0, (card_bottom - canvas_height) / content_height))
 
     def pin_card(self, note_id):
         index = self.controller.find_note_index(note_id)

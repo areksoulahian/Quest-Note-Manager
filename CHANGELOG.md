@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.4.7
+
+- Replaced the custom card-view canvas scroll handling with ttkbootstrap's
+  built-in `ScrolledFrame` to keep scrolling simpler and less fragile.
+
 ## 2.4.6
 
 - Moved card-view mouse-wheel handling into a custom tkinter bind tag so the
