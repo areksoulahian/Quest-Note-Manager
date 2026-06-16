@@ -624,10 +624,8 @@ class NotesView:
         self.action_frame = ttk.Frame(self.left_frame)
         self.action_frame.grid(row=1, column=0, columnspan=2, sticky=EW, pady=(8, 0))
         ttk.Button(self.action_frame, text="View", command=self.view_selected, bootstyle=INFO).pack(side=LEFT, padx=(0, 5))
-        ttk.Button(self.action_frame, text="Edit", command=self.edit_selected, bootstyle=PRIMARY).pack(side=LEFT, padx=(0, 5))
         ttk.Button(self.action_frame, text="Pin", command=self.pin_selected, bootstyle=SECONDARY).pack(side=LEFT, padx=(0, 5))
         ttk.Button(self.action_frame, text="Archive", command=self.archive_selected, bootstyle=WARNING).pack(side=LEFT, padx=5)
-        ttk.Button(self.action_frame, text="Delete", command=self.delete_selected, bootstyle=DANGER).pack(side=LEFT, padx=5)
         ttk.Button(self.action_frame, text="Export Selected", command=self.export_selected, bootstyle=INFO).pack(side=LEFT, padx=5)
         ttk.Button(self.action_frame, text="Export All", command=self.export_all, bootstyle=INFO).pack(side=LEFT, padx=5)
 
@@ -716,7 +714,7 @@ class NotesView:
             card.grid(row=row_id // 2, column=row_id % 2, sticky=NSEW, padx=5, pady=5)
             card.grid_columnconfigure(0, weight=1)
             title = note.title or "Untitled"
-            ttk.Label(card, text=title, font=("", 12, "bold"), wraplength=230).grid(row=0, column=0, sticky=EW)
+            ttk.Label(card, text=title, font=("", 12, "bold"), wraplength=155).grid(row=0, column=0, sticky=EW)
             pin_button = ttk.Button(
                 card,
                 text="📌",
@@ -725,13 +723,29 @@ class NotesView:
                 bootstyle=WARNING if note.pinned else SECONDARY,
             )
             pin_button.grid(row=0, column=1, sticky=NE, padx=(8, 0))
-            ttk.Label(card, text=note.preview or "Empty note", wraplength=230).grid(row=1, column=0, columnspan=2, sticky=EW, pady=(6, 4))
+            edit_button = ttk.Button(
+                card,
+                text="Edit",
+                width=4,
+                command=lambda note_id=note.id: self.edit_card(note_id),
+                bootstyle=PRIMARY,
+            )
+            edit_button.grid(row=0, column=2, sticky=NE, padx=(4, 0))
+            delete_button = ttk.Button(
+                card,
+                text="Del",
+                width=4,
+                command=lambda note_id=note.id: self.delete_card(note_id),
+                bootstyle=DANGER,
+            )
+            delete_button.grid(row=0, column=3, sticky=NE, padx=(4, 0))
+            ttk.Label(card, text=note.preview or "Empty note", wraplength=230).grid(row=1, column=0, columnspan=4, sticky=EW, pady=(6, 4))
             color = note.color if note.color != "Default" else ""
             meta = " | ".join(part for part in [color, *note_metadata_parts(note)] if part)
-            ttk.Label(card, text=meta, bootstyle=SECONDARY, wraplength=230).grid(row=2, column=0, columnspan=2, sticky=EW)
+            ttk.Label(card, text=meta, bootstyle=SECONDARY, wraplength=230).grid(row=2, column=0, columnspan=4, sticky=EW)
             card.bind("<Button-1>", lambda event, idx=index: self.select_card(idx))
             for child in card.winfo_children():
-                if child == pin_button:
+                if child in {pin_button, edit_button, delete_button}:
                     continue
                 child.bind("<Button-1>", lambda event, idx=index: self.select_card(idx))
 
@@ -850,6 +864,28 @@ class NotesView:
         self.selected_note_index = self.controller.find_note_index(note_id)
         self.autosave()
         self.refresh_notes()
+
+    def edit_card(self, note_id):
+        index = self.controller.find_note_index(note_id)
+        if index is None:
+            return
+
+        self.selected_note_index = index
+        self.refresh_notes()
+        self.open_note_editor_modal(note_id)
+
+    def delete_card(self, note_id):
+        index = self.controller.find_note_index(note_id)
+        if index is None:
+            return
+
+        removed = self.controller.delete_note(index)
+        self.selected_note_index = None
+        self.autosave()
+        self.hide_editor()
+        self.clear_editor()
+        self.refresh_notes()
+        self.show_message(f"Deleted '{removed.title}'.", "success")
 
     def on_list_select(self, event):
         selected = self.tree.selection()

@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.4.8
+
+- Added Edit and Delete controls directly to each card next to the pin control.
+- Removed the bottom Edit and Delete buttons to reduce repeated controls.
+
 ## 2.4.7
 
 - Replaced the custom card-view canvas scroll handling with ttkbootstrap's
