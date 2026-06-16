@@ -5,7 +5,7 @@ import sys
 import textwrap
 import uuid
 from pathlib import Path
-from tkinter import PhotoImage, Toplevel, filedialog
+from tkinter import Menu, PhotoImage, Toplevel, filedialog
 
 import ttkbootstrap as ttk
 from ttkbootstrap.constants import *
@@ -623,8 +623,12 @@ class NotesView:
 
         self.action_frame = ttk.Frame(self.left_frame)
         self.action_frame.grid(row=1, column=0, columnspan=2, sticky=EW, pady=(8, 0))
-        ttk.Button(self.action_frame, text="Export Selected", command=self.export_selected, bootstyle=INFO).pack(side=LEFT, padx=(0, 5))
-        ttk.Button(self.action_frame, text="Export All", command=self.export_all, bootstyle=INFO).pack(side=LEFT, padx=5)
+        export_button = ttk.Menubutton(self.action_frame, text="☰ Export", bootstyle=INFO)
+        export_menu = Menu(export_button, tearoff=False)
+        export_menu.add_command(label="Selected note", command=self.export_selected)
+        export_menu.add_command(label="All notes", command=self.export_all)
+        export_button.configure(menu=export_menu)
+        export_button.pack(side=LEFT)
 
     def create_editor(self):
         self.editor_frame = ttk.Frame(self.main_frame)
@@ -714,15 +718,15 @@ class NotesView:
             ttk.Label(card, text=title, font=("", 12, "bold"), wraplength=140).grid(row=0, column=0, sticky=EW)
             pin_button = ttk.Button(
                 card,
-                text="P",
-                width=2,
+                text="📌",
+                width=3,
                 command=lambda note_id=note.id: self.pin_card(note_id),
                 bootstyle=WARNING if note.pinned else SECONDARY,
             )
             pin_button.grid(row=0, column=1, sticky=NE, padx=(8, 0))
             archive_button = ttk.Button(
                 card,
-                text="A",
+                text="▣",
                 width=2,
                 command=lambda note_id=note.id: self.archive_card(note_id),
                 bootstyle=WARNING if note.archived else SECONDARY,
@@ -730,7 +734,7 @@ class NotesView:
             archive_button.grid(row=0, column=2, sticky=NE, padx=(3, 0))
             edit_button = ttk.Button(
                 card,
-                text="E",
+                text="✎",
                 width=2,
                 command=lambda note_id=note.id: self.edit_card(note_id),
                 bootstyle=PRIMARY,
@@ -738,7 +742,7 @@ class NotesView:
             edit_button.grid(row=0, column=3, sticky=NE, padx=(3, 0))
             delete_button = ttk.Button(
                 card,
-                text="X",
+                text="✕",
                 width=2,
                 command=lambda note_id=note.id: self.delete_card(note_id),
                 bootstyle=DANGER,

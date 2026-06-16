@@ -6,7 +6,7 @@ notes, search, card view, list view, autosave, and exports.
 
 ## Current Version
 
-The current release is `2.4.9`.
+The current release is `2.4.10`.
 
 The app entry point is `quest_manager.py`; `Quest.py` remains as a compatibility
 launcher for older habits and scripts.
@@ -35,7 +35,7 @@ python -m unittest test_notes.py
 
 ## Export
 
-Use `Export Selected` or `Export All` in the app. Supported export formats:
+Use the `☰ Export` menu in the app. Supported export formats:
 
 - Markdown: `.md`
 - JSON: `.json`

@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.4.10
+
+- Replaced card action letters with compact icon-style controls.
+- Moved export actions into a bottom `☰ Export` menu.
+
 ## 2.4.9
 
 - Added an Archive control to each card.
