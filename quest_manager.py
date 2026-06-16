@@ -618,6 +618,7 @@ class NotesView:
         self.card_scrollbar = ttk.Scrollbar(self.left_frame, orient=VERTICAL, command=self.card_canvas.yview)
         self.card_frame = ttk.Frame(self.card_canvas)
         self.card_frame.grid_columnconfigure(0, weight=1)
+        self.card_frame.grid_columnconfigure(1, weight=1)
         self.card_frame.bind("<Configure>", lambda event: self.card_canvas.configure(scrollregion=self.card_canvas.bbox("all")))
         self.card_window = self.card_canvas.create_window((0, 0), window=self.card_frame, anchor=NW)
         self.card_canvas.configure(yscrollcommand=self.card_scrollbar.set)
@@ -717,22 +718,42 @@ class NotesView:
             iid = str(row_id)
             self.visible_indices[iid] = index
             card = ttk.Frame(self.card_frame, padding=10, bootstyle=SECONDARY if selected_index == index else DEFAULT)
-            card.grid(row=row_id, column=0, sticky=EW, padx=5, pady=5)
+            card.grid(row=row_id // 2, column=row_id % 2, sticky=NSEW, padx=5, pady=5)
             card.grid_columnconfigure(0, weight=1)
-            title = ("* " if note.pinned else "") + (note.title or "Untitled")
-            ttk.Label(card, text=title, font=("", 12, "bold"), wraplength=520).grid(row=0, column=0, sticky=EW)
-            ttk.Label(card, text=note.preview or "Empty note", wraplength=520).grid(row=1, column=0, sticky=EW, pady=(6, 4))
+            title = note.title or "Untitled"
+            ttk.Label(card, text=title, font=("", 12, "bold"), wraplength=230).grid(row=0, column=0, sticky=EW)
+            pin_button = ttk.Button(
+                card,
+                text="📌",
+                width=3,
+                command=lambda note_id=note.id: self.pin_card(note_id),
+                bootstyle=WARNING if note.pinned else SECONDARY,
+            )
+            pin_button.grid(row=0, column=1, sticky=NE, padx=(8, 0))
+            ttk.Label(card, text=note.preview or "Empty note", wraplength=230).grid(row=1, column=0, columnspan=2, sticky=EW, pady=(6, 4))
             color = note.color if note.color != "Default" else ""
             meta = " | ".join(part for part in [color, *note_metadata_parts(note)] if part)
-            ttk.Label(card, text=meta, bootstyle=SECONDARY, wraplength=520).grid(row=2, column=0, sticky=EW)
+            ttk.Label(card, text=meta, bootstyle=SECONDARY, wraplength=230).grid(row=2, column=0, columnspan=2, sticky=EW)
             card.bind("<Button-1>", lambda event, idx=index: self.select_card(idx))
             for child in card.winfo_children():
+                if child == pin_button:
+                    continue
                 child.bind("<Button-1>", lambda event, idx=index: self.select_card(idx))
 
     def select_card(self, index):
         self.selected_note_index = index
         self.refresh_notes()
         self.open_note_modal(index)
+
+    def pin_card(self, note_id):
+        index = self.controller.find_note_index(note_id)
+        if index is None:
+            return
+
+        self.controller.toggle_pin(index)
+        self.selected_note_index = self.controller.find_note_index(note_id)
+        self.autosave()
+        self.refresh_notes()
 
     def on_list_select(self, event):
         selected = self.tree.selection()

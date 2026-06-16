@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.4.2
+
+- Restored two-column card view while keeping the narrower app window.
+- Added a pin control directly on each card for quick pinning and unpinning.
+
 ## 2.4.1
 
 - Narrowed the default app window and changed card view to a single full-width
