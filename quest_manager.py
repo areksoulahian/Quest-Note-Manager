@@ -563,6 +563,7 @@ class NotesView:
         self.create_toolbar()
         self.create_content_area()
         self.create_editor()
+        self.bind_app_shortcuts()
         self.hide_editor()
 
         ok, message = self.controller.load_notes()
@@ -623,6 +624,8 @@ class NotesView:
         self.card_window = self.card_canvas.create_window((0, 0), window=self.card_frame, anchor=NW)
         self.card_canvas.configure(yscrollcommand=self.card_scrollbar.set)
         self.card_canvas.bind("<Configure>", lambda event: self.card_canvas.itemconfigure(self.card_window, width=event.width))
+        self.card_canvas.bind("<Enter>", lambda event: self.card_canvas.focus_set())
+        self.card_frame.bind("<Enter>", lambda event: self.card_canvas.focus_set())
 
         self.action_frame = ttk.Frame(self.left_frame)
         self.action_frame.grid(row=1, column=0, columnspan=2, sticky=EW, pady=(8, 0))
@@ -740,10 +743,135 @@ class NotesView:
                     continue
                 child.bind("<Button-1>", lambda event, idx=index: self.select_card(idx))
 
+        if selected_index is not None:
+            self.root.after_idle(lambda: self.scroll_selected_card_into_view(selected_index))
+
+    def bind_app_shortcuts(self):
+        self.root.bind_all("<MouseWheel>", self.handle_card_mousewheel)
+        self.root.bind_all("<Button-4>", self.handle_card_mousewheel)
+        self.root.bind_all("<Button-5>", self.handle_card_mousewheel)
+        self.root.bind_all("<Up>", self.handle_card_arrow)
+        self.root.bind_all("<Down>", self.handle_card_arrow)
+        self.root.bind_all("<Left>", self.handle_card_arrow)
+        self.root.bind_all("<Right>", self.handle_card_arrow)
+        self.root.bind_all("<Return>", self.handle_card_enter)
+
     def select_card(self, index):
         self.selected_note_index = index
         self.refresh_notes()
         self.open_note_modal(index)
+
+    def select_card_without_opening(self, index):
+        self.selected_note_index = index
+        self.refresh_notes()
+
+    def handle_card_mousewheel(self, event):
+        if self.view_mode.get() != "Cards" or not self.is_card_area_event(event):
+            return None
+
+        if getattr(event, "num", None) == 4:
+            units = -3
+        elif getattr(event, "num", None) == 5:
+            units = 3
+        else:
+            delta = getattr(event, "delta", 0)
+            if delta == 0:
+                return None
+            units = -1 if delta > 0 else 1
+
+        self.card_canvas.yview_scroll(units, "units")
+        return "break"
+
+    def handle_card_arrow(self, event):
+        if self.view_mode.get() != "Cards" or not self.focus_allows_card_shortcuts():
+            return None
+
+        visible_note_indices = list(self.visible_indices.values())
+        if not visible_note_indices:
+            return "break"
+
+        if self.selected_note_index not in visible_note_indices:
+            self.select_card_without_opening(visible_note_indices[0])
+            return "break"
+
+        position = visible_note_indices.index(self.selected_note_index)
+        column_count = 2
+        if event.keysym == "Left":
+            new_position = max(0, position - 1)
+        elif event.keysym == "Right":
+            new_position = min(len(visible_note_indices) - 1, position + 1)
+        elif event.keysym == "Up":
+            new_position = max(0, position - column_count)
+        elif event.keysym == "Down":
+            new_position = min(len(visible_note_indices) - 1, position + column_count)
+        else:
+            return None
+
+        self.select_card_without_opening(visible_note_indices[new_position])
+        return "break"
+
+    def handle_card_enter(self, event):
+        if self.view_mode.get() != "Cards" or not self.focus_allows_card_shortcuts():
+            return None
+        if self.selected_note_index is not None:
+            self.view_selected()
+        return "break"
+
+    def is_card_area_event(self, event):
+        widget = event.widget
+        return self.is_descendant(widget, self.card_canvas) or self.is_descendant(widget, self.card_frame)
+
+    def is_descendant(self, widget, ancestor):
+        while widget is not None:
+            if widget == ancestor:
+                return True
+            widget = getattr(widget, "master", None)
+        return False
+
+    def focus_is_typing_target(self):
+        focus = self.root.focus_get()
+        if focus is None:
+            return False
+        return focus.winfo_class() in {"Entry", "TEntry", "Text", "TCombobox", "Spinbox", "TSpinbox"}
+
+    def focus_allows_card_shortcuts(self):
+        if self.focus_is_typing_target():
+            return False
+        focus = self.root.focus_get()
+        return (
+            focus is None
+            or focus == self.root
+            or self.is_descendant(focus, self.left_frame)
+            or self.is_descendant(focus, self.card_canvas)
+            or self.is_descendant(focus, self.card_frame)
+        )
+
+    def scroll_selected_card_into_view(self, selected_index):
+        if self.view_mode.get() != "Cards":
+            return
+        visible_note_indices = list(self.visible_indices.values())
+        if selected_index not in visible_note_indices:
+            return
+
+        position = visible_note_indices.index(selected_index)
+        row = position // 2
+        widgets = self.card_frame.grid_slaves(row=row)
+        if not widgets:
+            return
+
+        card = widgets[0]
+        self.card_canvas.update_idletasks()
+        canvas_height = self.card_canvas.winfo_height()
+        content_height = max(self.card_frame.winfo_height(), 1)
+        card_top = card.winfo_y()
+        card_bottom = card_top + card.winfo_height()
+        view_top = self.card_canvas.canvasy(0)
+        view_bottom = view_top + canvas_height
+
+        if card_top < view_top:
+            self.card_canvas.yview_moveto(card_top / content_height)
+        elif card_bottom > view_bottom:
+            self.card_canvas.yview_moveto(max(0, (card_bottom - canvas_height) / content_height))
 
     def pin_card(self, note_id):
         index = self.controller.find_note_index(note_id)

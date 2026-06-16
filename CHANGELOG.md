@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.4.3
+
+- Added trackpad and mouse-wheel scrolling for card view.
+- Added keyboard navigation in card view: arrow keys move between cards and
+  Enter opens the selected card.
+
 ## 2.4.2
 
 - Restored two-column card view while keeping the narrower app window.
