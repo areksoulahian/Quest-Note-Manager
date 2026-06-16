@@ -582,7 +582,7 @@ class NotesView:
         search_entry.bind("<KeyRelease>", lambda event: self.refresh_notes())
 
         self.filter_var = ttk.StringVar(value="Active")
-        filter_menu = ttk.Combobox(toolbar, textvariable=self.filter_var, values=NOTE_FILTERS, state="readonly", width=12)
+        filter_menu = ttk.Combobox(toolbar, textvariable=self.filter_var, values=NOTE_FILTERS, state="readonly", width=6)
         filter_menu.grid(row=0, column=3, sticky=E, padx=(0, 8))
         filter_menu.bind("<<ComboboxSelected>>", lambda event: self.refresh_notes())
 
@@ -605,18 +605,19 @@ class NotesView:
         )
         for column in ("Title", "Tags", "Created", "Modified", "Pinned", "Archived"):
             self.tree.heading(column, text=column, anchor=W)
-        self.tree.column("Title", width=180, anchor=W)
-        self.tree.column("Tags", width=110, anchor=W)
-        self.tree.column("Created", width=125, anchor=W)
-        self.tree.column("Modified", width=125, anchor=W)
-        self.tree.column("Pinned", width=70, anchor=W)
-        self.tree.column("Archived", width=80, anchor=W)
+        self.tree.column("Title", width=155, anchor=W)
+        self.tree.column("Tags", width=85, anchor=W)
+        self.tree.column("Created", width=112, anchor=W)
+        self.tree.column("Modified", width=112, anchor=W)
+        self.tree.column("Pinned", width=55, anchor=W)
+        self.tree.column("Archived", width=65, anchor=W)
         self.tree.bind("<<TreeviewSelect>>", self.on_list_select)
         self.tree.bind("<Double-1>", lambda event: self.view_selected())
 
         self.card_canvas = ttk.Canvas(self.left_frame, highlightthickness=0)
         self.card_scrollbar = ttk.Scrollbar(self.left_frame, orient=VERTICAL, command=self.card_canvas.yview)
         self.card_frame = ttk.Frame(self.card_canvas)
+        self.card_frame.grid_columnconfigure(0, weight=1)
         self.card_frame.bind("<Configure>", lambda event: self.card_canvas.configure(scrollregion=self.card_canvas.bbox("all")))
         self.card_window = self.card_canvas.create_window((0, 0), window=self.card_frame, anchor=NW)
         self.card_canvas.configure(yscrollcommand=self.card_scrollbar.set)
@@ -716,14 +717,14 @@ class NotesView:
             iid = str(row_id)
             self.visible_indices[iid] = index
             card = ttk.Frame(self.card_frame, padding=10, bootstyle=SECONDARY if selected_index == index else DEFAULT)
-            card.grid(row=row_id // 2, column=row_id % 2, sticky=NSEW, padx=5, pady=5)
+            card.grid(row=row_id, column=0, sticky=EW, padx=5, pady=5)
             card.grid_columnconfigure(0, weight=1)
             title = ("* " if note.pinned else "") + (note.title or "Untitled")
-            ttk.Label(card, text=title, font=("", 12, "bold"), wraplength=280).grid(row=0, column=0, sticky=W)
-            ttk.Label(card, text=note.preview or "Empty note", wraplength=280).grid(row=1, column=0, sticky=W, pady=(6, 4))
+            ttk.Label(card, text=title, font=("", 12, "bold"), wraplength=520).grid(row=0, column=0, sticky=EW)
+            ttk.Label(card, text=note.preview or "Empty note", wraplength=520).grid(row=1, column=0, sticky=EW, pady=(6, 4))
             color = note.color if note.color != "Default" else ""
             meta = " | ".join(part for part in [color, *note_metadata_parts(note)] if part)
-            ttk.Label(card, text=meta, bootstyle=SECONDARY, wraplength=280).grid(row=2, column=0, sticky=W)
+            ttk.Label(card, text=meta, bootstyle=SECONDARY, wraplength=520).grid(row=2, column=0, sticky=EW)
             card.bind("<Button-1>", lambda event, idx=index: self.select_card(idx))
             for child in card.winfo_children():
                 child.bind("<Button-1>", lambda event, idx=index: self.select_card(idx))
@@ -1170,7 +1171,7 @@ class NotesView:
 
 def main():
     root = ttk.Window(themename="darkly")
-    root.geometry("820x620")
+    root.geometry("680x620")
     controller = NotesController()
     NotesView(root, controller)
     root.mainloop()

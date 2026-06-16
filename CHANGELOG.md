@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.4.1
+
+- Narrowed the default app window and changed card view to a single full-width
+  column to remove empty space on the right side.
+- Tightened list column widths so list view fits the narrower window better.
+
 ## 2.4.0
 
 - Added created and modified dates to notes in list view, cards, modal view,
