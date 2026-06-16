@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.4.6
+
+- Moved card-view mouse-wheel handling into a custom tkinter bind tag so the
+  app catches trackpad scrolling before default widget bindings can swallow it.
+
 ## 2.4.5
 
 - Bound trackpad and mouse-wheel scrolling directly to the main window, toolbar,

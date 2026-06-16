@@ -14,6 +14,7 @@ from version import __version__
 
 
 APP_NAME = "Quest Notes"
+SCROLL_BINDTAG = "QuestNotesScroll"
 NOTE_COLORS = ("Default", "Yellow", "Green", "Blue", "Pink", "Purple")
 NOTE_FILTERS = ("All", "Pinned", "Active", "Archived")
 NOTE_TYPES = ("note", "checklist")
@@ -749,6 +750,9 @@ class NotesView:
 
     def bind_app_shortcuts(self):
         self.bind_mousewheel_tree(self.root)
+        self.root.bind_class(SCROLL_BINDTAG, "<MouseWheel>", self.handle_card_mousewheel)
+        self.root.bind_class(SCROLL_BINDTAG, "<Button-4>", self.handle_card_mousewheel)
+        self.root.bind_class(SCROLL_BINDTAG, "<Button-5>", self.handle_card_mousewheel)
         self.root.bind_all("<MouseWheel>", self.handle_card_mousewheel)
         self.root.bind_all("<Button-4>", self.handle_card_mousewheel)
         self.root.bind_all("<Button-5>", self.handle_card_mousewheel)
@@ -759,9 +763,9 @@ class NotesView:
         self.root.bind_all("<Return>", self.handle_card_enter)
 
     def bind_mousewheel_tree(self, widget):
-        widget.bind("<MouseWheel>", self.handle_card_mousewheel, add="+")
-        widget.bind("<Button-4>", self.handle_card_mousewheel, add="+")
-        widget.bind("<Button-5>", self.handle_card_mousewheel, add="+")
+        bindtags = widget.bindtags()
+        if SCROLL_BINDTAG not in bindtags:
+            widget.bindtags((SCROLL_BINDTAG, *bindtags))
         for child in widget.winfo_children():
             self.bind_mousewheel_tree(child)
 
