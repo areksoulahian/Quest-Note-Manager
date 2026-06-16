@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.4.9
+
+- Added an Archive control to each card.
+- Made card action buttons smaller and removed View, Pin, and Archive from the
+  bottom action bar.
+
 ## 2.4.8
 
 - Added Edit and Delete controls directly to each card next to the pin control.
