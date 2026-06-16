@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.4.4
+
+- Expanded trackpad and mouse-wheel scrolling so card view scrolls from the
+  main app window, not only while hovering over cards.
+
 ## 2.4.3
 
 - Added trackpad and mouse-wheel scrolling for card view.

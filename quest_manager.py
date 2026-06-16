@@ -766,7 +766,7 @@ class NotesView:
         self.refresh_notes()
 
     def handle_card_mousewheel(self, event):
-        if self.view_mode.get() != "Cards" or not self.is_card_area_event(event):
+        if self.view_mode.get() != "Cards" or not self.is_main_window_event(event) or self.event_is_typing_target(event):
             return None
 
         if getattr(event, "num", None) == 4:
@@ -817,9 +817,8 @@ class NotesView:
             self.view_selected()
         return "break"
 
-    def is_card_area_event(self, event):
-        widget = event.widget
-        return self.is_descendant(widget, self.card_canvas) or self.is_descendant(widget, self.card_frame)
+    def is_main_window_event(self, event):
+        return event.widget.winfo_toplevel() == self.root
 
     def is_descendant(self, widget, ancestor):
         while widget is not None:
@@ -833,6 +832,9 @@ class NotesView:
         if focus is None:
             return False
         return focus.winfo_class() in {"Entry", "TEntry", "Text", "TCombobox", "Spinbox", "TSpinbox"}
+
+    def event_is_typing_target(self, event):
+        return event.widget.winfo_class() in {"Entry", "TEntry", "Text", "TCombobox", "Spinbox", "TSpinbox"}
 
     def focus_allows_card_shortcuts(self):
         if self.focus_is_typing_target():
