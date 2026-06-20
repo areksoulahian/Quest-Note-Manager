@@ -658,18 +658,13 @@ class NotesView:
         self.tags_entry = ttk.Entry(self.editor_frame)
         self.tags_entry.grid(row=7, column=0, sticky=EW, pady=(2, 8))
 
-        ttk.Label(self.editor_frame, text="Color").grid(row=8, column=0, sticky=W)
-        self.color_var = ttk.StringVar(value="Default")
-        self.color_menu = ttk.Combobox(self.editor_frame, textvariable=self.color_var, values=NOTE_COLORS, state="readonly")
-        self.color_menu.grid(row=9, column=0, sticky=EW, pady=(2, 8))
-
         self.pinned_var = ttk.BooleanVar(value=False)
         self.archived_var = ttk.BooleanVar(value=False)
-        ttk.Checkbutton(self.editor_frame, text="Pinned", variable=self.pinned_var).grid(row=10, column=0, sticky=W)
-        ttk.Checkbutton(self.editor_frame, text="Archived", variable=self.archived_var).grid(row=11, column=0, sticky=W, pady=(0, 8))
+        ttk.Checkbutton(self.editor_frame, text="Pinned", variable=self.pinned_var).grid(row=8, column=0, sticky=W)
+        ttk.Checkbutton(self.editor_frame, text="Archived", variable=self.archived_var).grid(row=9, column=0, sticky=W, pady=(0, 8))
 
         buttons = ttk.Frame(self.editor_frame)
-        buttons.grid(row=12, column=0, sticky=EW)
+        buttons.grid(row=10, column=0, sticky=EW)
         ttk.Button(buttons, text="Save Note", command=self.save_note, bootstyle=PRIMARY).pack(side=LEFT, padx=(0, 5))
         ttk.Button(buttons, text="Close", command=self.hide_editor, bootstyle=SECONDARY).pack(side=LEFT)
 
@@ -925,7 +920,6 @@ class NotesView:
         else:
             self.body_text.insert("1.0", note.body)
         self.tags_entry.insert(0, note.tags)
-        self.color_var.set(note.color)
         self.pinned_var.set(note.pinned)
         self.archived_var.set(note.archived)
 
@@ -936,7 +930,7 @@ class NotesView:
         checklist_items = checklist_items_from_text(raw_body) if note_type == "checklist" else []
         body = checklist_items_to_text(checklist_items) if note_type == "checklist" else raw_body
         tags = self.tags_entry.get().strip()
-        color = self.color_var.get()
+        color = "Default" if self.selected_note_index is None else self.controller.get_notes()[self.selected_note_index].color
         pinned = self.pinned_var.get()
         archived = self.archived_var.get()
 
@@ -992,7 +986,6 @@ class NotesView:
         self.title_entry.delete(0, END)
         self.body_text.delete("1.0", END)
         self.tags_entry.delete(0, END)
-        self.color_var.set("Default")
         self.pinned_var.set(False)
         self.archived_var.set(False)
 
@@ -1156,11 +1149,9 @@ class NotesView:
 
         options = ttk.Frame(container)
         options.grid(row=8, column=0, sticky=EW, pady=(0, 8))
-        color_var = ttk.StringVar(value=note.color)
-        ttk.Combobox(options, textvariable=color_var, values=NOTE_COLORS, state="readonly", width=12).pack(side=LEFT)
         pinned_var = ttk.BooleanVar(value=note.pinned)
         archived_var = ttk.BooleanVar(value=note.archived)
-        ttk.Checkbutton(options, text="Pinned", variable=pinned_var).pack(side=LEFT, padx=(10, 0))
+        ttk.Checkbutton(options, text="Pinned", variable=pinned_var).pack(side=LEFT)
         ttk.Checkbutton(options, text="Archived", variable=archived_var).pack(side=LEFT, padx=(10, 0))
 
         buttons = ttk.Frame(container)
@@ -1174,7 +1165,6 @@ class NotesView:
                 title_entry,
                 body_text,
                 tags_entry,
-                color_var,
                 pinned_var,
                 archived_var,
                 type_var,
@@ -1189,7 +1179,7 @@ class NotesView:
         body_text.insert(INSERT, "\n[ ] ")
         return "break"
 
-    def save_modal_note(self, modal, note_id, title_entry, body_text, tags_entry, color_var, pinned_var, archived_var, type_var):
+    def save_modal_note(self, modal, note_id, title_entry, body_text, tags_entry, pinned_var, archived_var, type_var):
         index = self.controller.find_note_index(note_id) if note_id is not None else None
         if note_id is not None and index is None:
             modal.destroy()
@@ -1200,6 +1190,7 @@ class NotesView:
         note_type = type_var.get()
         checklist_items = checklist_items_from_text(raw_body) if note_type == "checklist" else []
         body = checklist_items_to_text(checklist_items) if note_type == "checklist" else raw_body
+        color = "Default" if note_id is None else self.controller.get_notes()[index].color
 
         if not title and not body and not checklist_items:
             return
@@ -1210,7 +1201,7 @@ class NotesView:
                     title,
                     body,
                     tags_entry.get().strip(),
-                    color_var.get(),
+                    color,
                     pinned_var.get(),
                     archived_var.get(),
                     note_type=note_type,
@@ -1225,7 +1216,7 @@ class NotesView:
                 title,
                 body,
                 tags_entry.get().strip(),
-                color_var.get(),
+                color,
                 pinned_var.get(),
                 archived_var.get(),
                 note_type,

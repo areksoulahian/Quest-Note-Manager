@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.4.11
+
+- Removed the color dropdown from note creation and editing while preserving
+  existing stored note colors for compatibility.
+
 ## 2.4.10
 
 - Replaced card action letters with compact icon-style controls.
