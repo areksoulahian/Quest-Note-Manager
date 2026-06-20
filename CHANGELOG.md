@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.4.13
+
+- Changed the New Note flow into a single-window screen toggle: the editor now
+  replaces the notes list, and the toolbar button switches back to All Notes.
+
 ## 2.4.12
 
 - Changed New Note to open the inline editor in the main window instead of a

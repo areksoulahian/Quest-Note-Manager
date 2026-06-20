@@ -576,7 +576,8 @@ class NotesView:
         toolbar.grid(row=0, column=0, columnspan=2, sticky=EW, pady=(0, 8))
         toolbar.grid_columnconfigure(2, weight=1)
 
-        ttk.Button(toolbar, text="New Note", command=self.begin_new_note, bootstyle=PRIMARY).grid(row=0, column=0, padx=(0, 8))
+        self.new_note_button = ttk.Button(toolbar, text="New Note", command=self.begin_new_note, bootstyle=PRIMARY)
+        self.new_note_button.grid(row=0, column=0, padx=(0, 8))
         ttk.Label(toolbar, text="Search").grid(row=0, column=1, sticky=W, padx=(0, 6))
         self.search_var = ttk.StringVar()
         search_entry = ttk.Entry(toolbar, textvariable=self.search_var)
@@ -990,6 +991,10 @@ class NotesView:
         self.archived_var.set(False)
 
     def begin_new_note(self):
+        if self.editor_visible:
+            self.hide_editor()
+            return
+
         self.selected_note_index = None
         self.editor_title.config(text="New Note")
         self.show_editor("note")
@@ -1232,15 +1237,19 @@ class NotesView:
         self.editor_visible = True
         self.note_type_var.set(note_type if note_type in NOTE_TYPES else "note")
         self.update_editor_type_labels()
-        self.editor_frame.grid(row=1, column=1, sticky=NSEW)
-        self.main_frame.grid_columnconfigure(0, weight=3)
-        self.main_frame.grid_columnconfigure(1, weight=1)
+        self.left_frame.grid_remove()
+        self.editor_frame.grid(row=1, column=0, columnspan=2, sticky=NSEW)
+        self.main_frame.grid_columnconfigure(0, weight=1)
+        self.main_frame.grid_columnconfigure(1, weight=0)
+        self.new_note_button.config(text="All Notes", bootstyle=SECONDARY)
 
     def hide_editor(self):
         self.editor_visible = False
         self.editor_frame.grid_remove()
+        self.left_frame.grid(row=1, column=0, columnspan=2, sticky=NSEW, padx=0)
         self.main_frame.grid_columnconfigure(0, weight=1)
         self.main_frame.grid_columnconfigure(1, weight=0)
+        self.new_note_button.config(text="New Note", bootstyle=PRIMARY)
 
     def update_editor_type_labels(self):
         if self.note_type_var.get() == "checklist":
