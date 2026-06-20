@@ -1,3 +1,3 @@
 """Single source of truth for the Quest Manager release version."""
 
-__version__ = "2.4.11"
+__version__ = "2.4.12"

@@ -990,7 +990,12 @@ class NotesView:
         self.archived_var.set(False)
 
     def begin_new_note(self):
-        self.open_new_note_modal()
+        self.selected_note_index = None
+        self.editor_title.config(text="New Note")
+        self.show_editor("note")
+        self.clear_editor_fields()
+        self.refresh_notes()
+        self.title_entry.focus_set()
 
     def edit_selected(self):
         note = self.get_selected_note()
@@ -1093,13 +1098,6 @@ class NotesView:
         modal.transient(self.root)
         modal.grab_set()
         self.open_modal_editor(modal, note_id)
-
-    def open_new_note_modal(self):
-        modal = Toplevel(self.root)
-        modal.title("New Note")
-        modal.transient(self.root)
-        modal.grab_set()
-        self.open_modal_editor(modal, None)
 
     def open_modal_editor(self, modal, note_id):
         index = self.controller.find_note_index(note_id) if note_id is not None else None

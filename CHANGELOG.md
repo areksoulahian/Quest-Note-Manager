@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.4.12
+
+- Changed New Note to open the inline editor in the main window instead of a
+  modal pop-up.
+
 ## 2.4.11
 
 - Removed the color dropdown from note creation and editing while preserving
